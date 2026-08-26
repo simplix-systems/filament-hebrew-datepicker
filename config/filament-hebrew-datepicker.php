@@ -39,6 +39,8 @@ return [
         // --- behaviour ---
         'closeOnSelect' => true,       // close the popup on pick                [true]
         'presets' => false,            // range mode: quick-range sidebar        [false]
+        'iconOnly' => false,           // render just a calendar-icon trigger    [false]
+        'allowInput' => true,          // allow free typing (Gregorian day)      [true]
         'openOnInputClick' => true,    // input click opens (Gregorian); false = icon only [true]
         'showDateHint' => false,       // show the other-calendar date by label  [false]
 

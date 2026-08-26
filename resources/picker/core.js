@@ -1377,10 +1377,28 @@ var CalendarView = class {
       this.root.appendChild(node);
     }
     if (this.opt.type === "gregorian") {
-      node.textContent = `${this.opt.labels.hebrewPreview}: ${hebFullString(this.greg)}`;
+      let text;
+      if (this.opt.precision === "year") {
+        text = hebYearGematriaFull(gregToHebParts(this.greg).year);
+      } else if (this.opt.precision === "month") {
+        text = hebMonthYearLabel(this.greg);
+      } else {
+        text = hebFullString(this.greg);
+      }
+      node.textContent = `${this.opt.labels.hebrewPreview}: ${text}`;
     } else {
       const g = hebToGreg(this.heb.year, this.heb.month, this.heb.day);
-      node.textContent = `${this.opt.labels.gregorianPreview}: ${g ? g.toLocaleDateString(this.opt.locale) : "\u2014"}`;
+      let text = "\u2014";
+      if (g) {
+        if (this.opt.precision === "year") {
+          text = String(g.getFullYear());
+        } else if (this.opt.precision === "month") {
+          text = new Intl.DateTimeFormat(this.opt.locale, { month: "long", year: "numeric" }).format(g);
+        } else {
+          text = g.toLocaleDateString(this.opt.locale);
+        }
+      }
+      node.textContent = `${this.opt.labels.gregorianPreview}: ${text}`;
     }
   }
   keyMonths(e) {
@@ -1821,7 +1839,10 @@ var DatePicker = class {
     this.lastFocusedCol = "start";
     /** The quick-range presets sidebar (range mode, `presets` option). */
     this.presetsEl = null;
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z;
+    /** Popup: whether the panel sits above the anchor (decided once at open, then
+     * reused while repositioning so the side never jitters mid-scroll). */
+    this.placeAbove = false;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B;
     const g = getGlobalConfig();
     const lang = (_a = options.lang) != null ? _a : g.lang;
     this.lang = lang;
@@ -1853,13 +1874,15 @@ var DatePicker = class {
       compact: (_w = options.compact) != null ? _w : g.compact,
       closeOnSelect: (_x = options.closeOnSelect) != null ? _x : g.closeOnSelect,
       presets: (_y = options.presets) != null ? _y : false,
+      keepAnchorVisible: (_z = options.keepAnchorVisible) != null ? _z : false,
+      autoFocus: (_A = options.autoFocus) != null ? _A : true,
       labels: { ...baseLabels, ...options.labels || {} },
       locale: isEn ? "en-US" : g.locale,
       onSelect: options.onSelect,
       onClose: options.onClose
     };
     this.type = this.opt.calendar;
-    this.originalValue = (_z = options.value) != null ? _z : null;
+    this.originalValue = (_B = options.value) != null ? _B : null;
     const v = options.value;
     const pad22 = (n) => String(n).padStart(2, "0");
     const defTime = seconds ? "00:00:00" : "00:00";
@@ -1906,7 +1929,7 @@ var DatePicker = class {
     this.buildPanel();
     document.body.appendChild(this.panel);
     this.applyContrast();
-    this.position(anchor);
+    this.position(anchor, true);
     const reposition = () => this.position(anchor);
     window.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
@@ -1929,7 +1952,7 @@ var DatePicker = class {
       document.removeEventListener("mousedown", outside, true);
       document.removeEventListener("keydown", esc);
     });
-    if (this.views[0]) this.views[0].focus();
+    if (this.opt.autoFocus && this.views[0]) this.views[0].focus();
     return this;
   }
   /** Close a popup / tear down. */
@@ -2476,16 +2499,32 @@ var DatePicker = class {
     return toISO(nd);
   }
   // ===== Popup positioning =====
-  position(anchor) {
+  // The panel is fixed-positioned and re-placed on every scroll/resize, tracking
+  // the anchor's LIVE rect. Because `top` is derived from the anchor each time
+  // (and NOT clamped to the viewport), the panel scrolls WITH the anchor and
+  // leaves the screen gradually as the anchor does — instead of staying pinned
+  // to the viewport edge in the user's face. The above/below side is decided
+  // once at open (so it never jitters mid-scroll); the panel always sits fully
+  // above or below the anchor, so it never covers it.
+  position(anchor, decideSide = false) {
+    const gap = 6;
     const r = anchor.getBoundingClientRect();
     const pw = this.panel.offsetWidth;
     const ph = this.panel.offsetHeight;
-    let top = r.bottom + 6;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (decideSide) {
+      const roomBelow = vh - r.bottom;
+      const roomAbove = r.top;
+      if (this.opt.keepAnchorVisible) {
+        this.placeAbove = roomBelow < 120 && roomAbove > roomBelow;
+      } else {
+        this.placeAbove = roomBelow < ph + gap && roomAbove > roomBelow;
+      }
+    }
+    const top = this.placeAbove ? r.top - ph - gap : r.bottom + gap;
     let left = r.left;
-    if (r.bottom + ph > window.innerHeight - 10) top = Math.max(8, r.top - ph - 6);
-    const maxTop = Math.max(8, window.innerHeight - ph - 8);
-    top = Math.max(8, Math.min(top, maxTop));
-    if (left + pw > window.innerWidth - 10) left = Math.max(8, window.innerWidth - pw - 10);
+    if (left + pw > vw - 8) left = Math.max(8, vw - pw - 8);
     if (left < 8) left = 8;
     this.panel.style.position = "fixed";
     this.panel.style.top = top + "px";
@@ -2720,18 +2759,21 @@ function parseGregFlexible(text) {
 }
 var DateInput = class {
   constructor(opt = {}) {
+    this.iconBtn = null;
     this.picker = null;
     this.isOpen = false;
     var _a, _b, _c;
     this.opt = opt;
     this.value = (_a = opt.value) != null ? _a : null;
     this.isRange = opt.mode === "range";
+    this.iconOnly = opt.iconOnly === true;
     const gregDisplay = ((_b = opt.displayCalendar) != null ? _b : getGlobalConfig().displayCalendar) === "gregorian";
-    this.editable = gregDisplay && ((_c = opt.precision) != null ? _c : "day") === "day" && !this.isRange;
+    this.editable = !this.iconOnly && opt.allowInput !== false && gregDisplay && ((_c = opt.precision) != null ? _c : "day") === "day" && !this.isRange;
     this.openByInputClick = !gregDisplay || opt.openOnInputClick !== false;
   }
   mount(host) {
     var _a;
+    if (this.iconOnly) return this.mountIconOnly(host);
     const wrap = document.createElement("span");
     wrap.className = "hdp-field";
     wrap.innerHTML = CAL_ICON + '<input class="hdp-input" type="text" inputmode="numeric" /><button class="hdp-clear" type="button" tabindex="-1" aria-label="clear">\xD7</button>';
@@ -2786,6 +2828,27 @@ var DateInput = class {
     });
     host.appendChild(wrap);
     this.wrap = wrap;
+    this.refresh();
+    return this;
+  }
+  /** Icon-only mode: render just a calendar-icon button that opens the picker —
+   * no text field, no typing, no visible/typed value. */
+  mountIconOnly(host) {
+    const wrap = document.createElement("span");
+    wrap.className = "hdp-field hdp-field-icononly";
+    const btn2 = document.createElement("button");
+    btn2.type = "button";
+    btn2.className = "hdp-icon-btn";
+    btn2.innerHTML = CAL_ICON;
+    btn2.setAttribute("aria-label", this.opt.placeholder || "Open date picker");
+    btn2.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.open();
+    });
+    wrap.appendChild(btn2);
+    host.appendChild(wrap);
+    this.wrap = wrap;
+    this.iconBtn = btn2;
     this.refresh();
     return this;
   }
@@ -2851,10 +2914,15 @@ var DateInput = class {
   open() {
     var _a;
     if (this.isOpen) return;
+    const anchor = this.iconOnly ? this.iconBtn : this.input;
     this.picker = new DatePicker({
       ...this.opt,
       inline: false,
       value: (_a = this.value) != null ? _a : null,
+      // Typeable field: keep the caret in the input (don't focus the grid) and
+      // keep the input visible (panel sits fully above/below it, may overflow).
+      autoFocus: !this.editable,
+      keepAnchorVisible: this.editable,
       onClose: () => {
         this.isOpen = false;
       },
@@ -2863,7 +2931,7 @@ var DateInput = class {
         if (this.opt.onSelect) this.opt.onSelect(r);
         if (!(this.editable && document.activeElement === this.input)) this.refresh();
       }
-    }).open(this.input);
+    }).open(anchor);
     this.isOpen = true;
   }
   hasValue() {
@@ -2884,6 +2952,18 @@ var DateInput = class {
     return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}` + t;
   }
   refresh() {
+    if (this.iconOnly) {
+      if (this.iconBtn) {
+        const txt = this.isRange ? (() => {
+          const v = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
+          return v.start || v.end ? `${this.fmtOne(v.start)} \u2013 ${this.fmtOne(v.end)}` : "";
+        })() : this.fmtOne(typeof this.value === "string" ? this.value : "");
+        if (txt) this.iconBtn.title = txt;
+        else this.iconBtn.removeAttribute("title");
+        this.iconBtn.classList.toggle("is-selected", this.hasValue());
+      }
+      return;
+    }
     if (this.isRange) {
       const v = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
       this.input.value = v.start || v.end ? `${this.fmtOne(v.start)} \u2013 ${this.fmtOne(v.end)}` : "";

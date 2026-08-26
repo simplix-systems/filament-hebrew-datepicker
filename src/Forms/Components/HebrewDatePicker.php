@@ -58,6 +58,12 @@ class HebrewDatePicker extends Field
     /** Range mode: quick-range presets sidebar (today / last 7 days / this Hebrew year…). */
     protected bool | Closure $presets = false;
 
+    /** Render just a calendar-icon button instead of a text field. */
+    protected bool | Closure $iconOnly = false;
+
+    /** Allow free date typing in the field (Gregorian day, single). Default true. */
+    protected bool | Closure $allowInput = true;
+
     protected bool | Closure $openOnInputClick = true;
 
     protected bool | Closure $inline = false;
@@ -85,7 +91,7 @@ class HebrewDatePicker extends Field
             'calendar', 'range', 'time', 'seconds', 'timeFormat', 'timeStyle',
             'diaspora', 'monthOnly', 'yearOnly', 'outsideDays', 'rounded', 'headerBorder',
             'lang', 'displayCalendar', 'holidays', 'shabbat', 'parasha', 'compact',
-            'size', 'closeOnSelect', 'presets', 'openOnInputClick', 'inline', 'primaryColor',
+            'size', 'closeOnSelect', 'presets', 'iconOnly', 'allowInput', 'openOnInputClick', 'inline', 'primaryColor',
             'minDate', 'maxDate', 'showDateHint',
         ] as $key) {
             if (array_key_exists($key, $d) && property_exists($this, $key)) {
@@ -267,6 +273,22 @@ class HebrewDatePicker extends Field
         return $this;
     }
 
+    /** Render just a calendar-icon button instead of a text field (trigger-only). */
+    public function iconOnly(bool | Closure $iconOnly = true): static
+    {
+        $this->iconOnly = $iconOnly;
+
+        return $this;
+    }
+
+    /** Allow free date typing in the field (Gregorian day, single mode). Off = click-to-open only. */
+    public function allowInput(bool | Closure $allowInput = true): static
+    {
+        $this->allowInput = $allowInput;
+
+        return $this;
+    }
+
     /** Whether clicking the input opens the picker (Gregorian display only; Hebrew always opens). Off = open via the calendar icon. */
     public function openOnInputClick(bool | Closure $openOnInputClick = true): static
     {
@@ -340,6 +362,8 @@ class HebrewDatePicker extends Field
             'size' => $this->evaluate($this->size),
             'closeOnSelect' => $this->evaluate($this->closeOnSelect),
             'presets' => $this->evaluate($this->presets),
+            'iconOnly' => $this->evaluate($this->iconOnly),
+            'allowInput' => $this->evaluate($this->allowInput),
             'openOnInputClick' => $this->evaluate($this->openOnInputClick),
             'inline' => $this->evaluate($this->inline),
             'primaryColor' => $this->evaluate($this->primaryColor),

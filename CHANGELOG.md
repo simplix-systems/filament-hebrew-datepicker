@@ -12,9 +12,16 @@ All notable changes to `simplix-systems/filament-hebrew-datepicker` will be docu
   annotated tag explicitly, so Packagist actually sees each release.
 
 ### Added
-- Bundled core brings the **precision-aware picker preview** — month/year
-  pickers show only the month + year / the year (no day) in the equivalent-date
-  line.
+- `iconOnly()` — render just a calendar-icon trigger button instead of a text
+  field (for places that only need to open the picker). Configurable via
+  `defaults.iconOnly`.
+- `allowInput()` — toggle free date typing in the field (Gregorian day, single).
+  Default on. Off = click-to-open only. Configurable via `defaults.allowInput`.
+- Bundled core brings **anchor-tracking popup positioning** (the calendar
+  follows the input as the page scrolls instead of staying pinned to the
+  viewport; typeable fields keep the input visible) and the **precision-aware
+  picker preview** — month/year pickers show only the month + year / the year
+  (no day) in the equivalent-date line.
 - `presets()` — range mode: quick-range sidebar (today, yesterday, last 7/30
   days, this/last month & year — Hebrew-calendar-aware on the Hebrew tab).
   Configurable via the published config (`defaults.presets`) and translatable

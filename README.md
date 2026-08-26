@@ -174,6 +174,8 @@ HebrewDatePicker::make('date')->inline();
 | `size(string)` | `'md'` | `sm` / `md` / `lg`. |
 | `closeOnSelect(bool)` | `true` | Close the popup on pick. |
 | `presets(bool)` | `false` | Range mode: quick-range sidebar (today, last 7/30 days, this/last month & year — Hebrew-calendar-aware on the Hebrew tab). |
+| `iconOnly(bool)` | `false` | Render just a calendar-icon button instead of a text field (trigger-only). |
+| `allowInput(bool)` | `true` | Allow free date typing in the field (Gregorian day, single). Off = click-to-open only. |
 | `inline(bool)` | `false` | Render inline instead of a popup. |
 | `primaryColor(string)` | Filament primary | Override the accent color. |
 

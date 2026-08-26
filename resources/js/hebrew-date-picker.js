@@ -50,8 +50,11 @@ export default function hebrewDatePicker({ state, config, isDisabled }) {
         display: '',
         picker: null,
         isOpen: false,
-        // Only a single Gregorian day is numerically editable (typed).
+        // Only a single Gregorian day is numerically editable (typed). Never in
+        // icon-only mode, and never when allowInput is turned off.
         editable:
+            !config.iconOnly &&
+            config.allowInput !== false &&
             (config.displayCalendar || config.calendar) === 'gregorian' &&
             (config.precision || 'day') === 'day' &&
             config.mode !== 'range' &&
@@ -173,11 +176,18 @@ export default function hebrewDatePicker({ state, config, isDisabled }) {
             // (open → close → open). Set isOpen only AFTER .open() — it calls close()
             // internally once, which fires onClose.
             if (config.inline || isDisabled || this.isOpen) return
+            // Anchor to the text field, or (icon-only mode) to the trigger button.
+            const anchor = this.$refs.input || this.$refs.iconTrigger
             this.picker = new DatePicker({
                 ...config, inline: false, value: this.currentValue(),
+                // Typeable field: keep the caret in the input (don't focus the
+                // grid) and keep the input visible (panel above/below, may
+                // overflow — scroll to see the rest).
+                autoFocus: !this.editable,
+                keepAnchorVisible: this.editable,
                 onClose: () => { this.isOpen = false },
                 onSelect: (r) => this.commit(r),
-            }).open(this.$refs.input)
+            }).open(anchor)
             this.isOpen = true
             requestAnimationFrame(() => this.applyDarkTheme(document.querySelector('.hdp-popup')))
         },

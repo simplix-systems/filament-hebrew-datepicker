@@ -213,7 +213,7 @@
 .hdp-gem-sm { font-size: 9px; color: var(--hdp-muted); line-height: 1; margin-top: 1px; }
 /* In the Gregorian view the civil number (.hdp-num) is the PRIMARY figure, so
    make it large & in the main text color (the small Hebrew gematria sits below). */
-.hdp-cal-greg .hdp-num { font-size: 16px; font-weight: 600; color: var(--hdp-text); }
+.hdp-cal-greg .hdp-num { font-size: 13px; font-weight: 600; color: var(--hdp-text); }
 .hdp-cal-greg.is-selected .hdp-num, .hdp-cal-greg .hdp-cell.is-selected .hdp-num { color: var(--hdp-on-primary); }
 
 /* event dot marker */
@@ -396,7 +396,7 @@
 .hdp.hdp-size-sm .hdp-gem { font-size: 11px; }
 .hdp.hdp-size-sm .hdp-cal-hebrew .hdp-num { font-size: 8px; }   /* secondary civil number */
 .hdp.hdp-size-sm .hdp-cal-greg .hdp-num { font-size: 13px; }    /* primary civil number */
-.hdp.hdp-size-sm .hdp-gem-sm { font-size: 8px; }
+.hdp.hdp-size-sm .hdp-gem-sm { font-size: 10px; }
 /* smaller header controls so nothing overflows the narrow sm frame */
 .hdp.hdp-size-sm .hdp-nav { width: 26px; height: 26px; font-size: 15px; }
 .hdp.hdp-size-sm .hdp-nav-year { width: 22px; font-size: 13px; }
@@ -524,3 +524,32 @@
 }
 .hdp-field .hdp-clear.is-shown { display: inline-flex; }
 .hdp-field .hdp-clear:hover { background: var(--hdp-muted, #9ca3af); color: #fff; }
+
+/* icon-only trigger (iconOnly option) — just a calendar button, no text field */
+.hdp-field-icononly { width: auto; }
+.hdp-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; cursor: pointer;
+  border: 1px solid var(--hdp-border, #d1d5db);
+  border-radius: var(--hdp-radius-sm, 8px);
+  background: var(--hdp-bg, #ffffff);
+  color: var(--hdp-muted, #6b7280);
+}
+.hdp-icon-btn .hdp-cal-icon {
+  position: static; width: 20px; height: 20px; transform: none; opacity: 1;
+  pointer-events: none; color: currentColor;
+}
+.hdp-icon-btn:hover {
+  border-color: var(--hdp-primary, #4c5fd8);
+  color: var(--hdp-primary, #4c5fd8);
+  background: var(--hdp-primary-soft, rgba(76, 95, 216, 0.12));
+}
+.hdp-icon-btn:focus-visible {
+  outline: none; border-color: var(--hdp-primary, #4c5fd8);
+  box-shadow: 0 0 0 3px var(--hdp-primary-soft, rgba(76, 95, 216, 0.15));
+}
+/* accent the trigger once a date is chosen */
+.hdp-icon-btn.is-selected {
+  border-color: var(--hdp-primary, #4c5fd8);
+  color: var(--hdp-primary, #4c5fd8);
+}

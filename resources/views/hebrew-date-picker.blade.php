@@ -28,6 +28,26 @@
             <div wire:ignore x-ref="host" @class([
                 'fi-hebrew-date-picker-inline rounded-lg ring-1 ring-gray-950/10 dark:ring-white/10 bg-white dark:bg-white/5 p-1 inline-block',
             ])></div>
+        @elseif ($config['iconOnly'] ?? false)
+            {{-- Icon-only trigger: just a calendar button, no text field. --}}
+            <div wire:ignore>
+                <button
+                    type="button"
+                    x-ref="iconTrigger"
+                    x-on:click.stop="open()"
+                    :disabled="@js($isDisabled)"
+                    @class([
+                        'fi-icon-btn flex h-9 w-9 items-center justify-center rounded-lg',
+                        'text-gray-400 ring-1 ring-gray-950/10 dark:ring-white/20',
+                        'hover:text-primary-600 hover:ring-primary-600 dark:hover:text-primary-400',
+                        'disabled:pointer-events-none disabled:opacity-50',
+                    ])
+                    x-bind:class="hasValue() ? 'text-primary-600 ring-primary-600 dark:text-primary-400' : ''"
+                    x-bind:title="display"
+                >
+                    <x-filament::icon icon="heroicon-m-calendar-days" class="h-5 w-5" />
+                </button>
+            </div>
         @else
             {{-- Popup, opened from a Filament-styled input. Clicking the calendar
                  icon (or the input) opens the picker. The clear ✕ is a plain
