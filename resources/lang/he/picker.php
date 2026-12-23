@@ -21,6 +21,8 @@ return [
         'jumpNextYear' => 'שנה קדימה',
         'hebrewPreview' => 'עברי',
         'gregorianPreview' => 'לועזי',
+        'openPicker' => 'פתיחת לוח השנה',
+        'popupTitle' => 'לוח שנה',
         'presetToday' => 'היום',
         'presetYesterday' => 'אתמול',
         'presetLast7Days' => '7 הימים האחרונים',
@@ -31,5 +33,8 @@ return [
         'presetLastYear' => 'השנה שעברה',
         'presetCustom' => 'מותאם אישית',
         'weekdays' => ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'],
+    ],
+    'validation' => [
+        'incomplete_range' => 'יש לבחור תאריך התחלה ותאריך סיום.',
     ],
 ];

@@ -3,9 +3,12 @@
 namespace SimplixSystems\HebrewDatePicker\Forms\Components;
 
 use Closure;
+use DateTimeInterface;
 use Filament\Forms\Components\Concerns\HasPlaceholder;
 use Filament\Forms\Components\Field;
 use Illuminate\Support\HtmlString;
+use SimplixSystems\HebrewDatePicker\StateCasts\HebrewDateStateCast;
+use SimplixSystems\HebrewDatePicker\Support\DateValue;
 
 class HebrewDatePicker extends Field
 {
@@ -70,9 +73,9 @@ class HebrewDatePicker extends Field
 
     protected string | Closure | null $primaryColor = null;
 
-    protected string | Closure | null $minDate = null;
+    protected DateTimeInterface | string | Closure | null $minDate = null;
 
-    protected string | Closure | null $maxDate = null;
+    protected DateTimeInterface | string | Closure | null $maxDate = null;
 
     /** Show the other-calendar date as a hint after the label. Off by default. */
     protected bool | Closure $showDateHint = false;
@@ -102,11 +105,87 @@ class HebrewDatePicker extends Field
         // Native Filament hint (rendered after the label) showing the OTHER
         // calendar's date for the selection — off by default. Computed client-side
         // by the Alpine component (altHint), so it lives in that component's scope.
-        if ($this->evaluate($this->showDateHint)) {
-            $this->hint(new HtmlString(
-                '<span x-show="hasValue()" x-text="altHint()" x-cloak class="tabular-nums"></span>'
-            ));
+        // A closure, because showDateHint() is called after this method has run.
+        $this->hint(static fn (HebrewDatePicker $component): ?HtmlString => $component->hasDateHint()
+            ? new HtmlString('<span x-show="hasValue()" x-text="altHint()" x-cloak class="fi-hdp-hint"></span>')
+            : null);
+
+        $this->rule(static fn (HebrewDatePicker $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            $component->validateValue($value, $fail);
+        });
+    }
+
+    public function getDefaultStateCasts(): array
+    {
+        return [
+            ...parent::getDefaultStateCasts(),
+            app(HebrewDateStateCast::class, [
+                'isRange' => $this->isRange(),
+                'hasTime' => $this->hasTime(),
+                'hasSeconds' => $this->hasSeconds(),
+            ]),
+        ];
+    }
+
+    /**
+     * The browser already limits what can be picked or typed; this is the same check
+     * on the server, with the app's own validation messages.
+     */
+    protected function validateValue(mixed $value, Closure $fail): void
+    {
+        $dates = $this->isRange()
+            ? (is_array($value) ? [$value['start'] ?? null, $value['end'] ?? null] : [$value, $value])
+            : [$value];
+
+        $filled = array_filter($dates, filled(...));
+
+        if ($filled === []) {
+            // An empty range is an array, which the "required" rule accepts.
+            if ($this->isRequired()) {
+                $fail('validation.required')->translate();
+            }
+
+            return;
         }
+
+        if (count($filled) < count($dates)) {
+            $fail('filament-hebrew-datepicker::picker.validation.incomplete_range')->translate();
+
+            return;
+        }
+
+        $dates = array_map(DateValue::format(...), $dates);
+
+        if (in_array(null, $dates, true) || ($dates[0] > end($dates))) {
+            $fail('validation.date')->translate();
+
+            return;
+        }
+
+        $min = $this->getMinDate();
+        $max = $this->getMaxDate();
+
+        if ($min && ($this->getLastDayFor($dates[0]) < $min)) {
+            $fail('validation.after_or_equal')->translate(['date' => $min]);
+        } elseif ($max && (end($dates) > $max)) {
+            $fail('validation.before_or_equal')->translate(['date' => $max]);
+        }
+    }
+
+    /**
+     * A month / year is stored as its first day, and may be picked when any of its
+     * days is allowed. The calendar it was picked in (Gregorian or Hebrew) isn't
+     * stored, so the longest month / year of the two counts.
+     */
+    protected function getLastDayFor(string $date): string
+    {
+        $days = match ($this->getPrecision()) {
+            'month' => 30,
+            'year' => 384,
+            default => 0,
+        };
+
+        return DateValue::parse($date)->addDays($days)->format('Y-m-d');
     }
 
     /** Which calendar is shown first: 'hebrew' (default) or 'gregorian'. */
@@ -189,7 +268,10 @@ class HebrewDatePicker extends Field
         return $this;
     }
 
-    /** UI language: 'he' (default) or 'en'. */
+    /**
+     * UI language: 'he', 'en', another locale you published translations for, or
+     * 'auto' (follows the page's lang attribute). Default: the app's locale.
+     */
     public function lang(string | Closure | null $lang): static
     {
         $this->lang = $lang;
@@ -305,16 +387,16 @@ class HebrewDatePicker extends Field
         return $this;
     }
 
-    /** Earliest selectable date, ISO "YYYY-MM-DD". */
-    public function minDate(string | Closure | null $minDate): static
+    /** Earliest selectable date: Carbon / DateTime, or a date string. */
+    public function minDate(DateTimeInterface | string | Closure | null $minDate): static
     {
         $this->minDate = $minDate;
 
         return $this;
     }
 
-    /** Latest selectable date, ISO "YYYY-MM-DD". */
-    public function maxDate(string | Closure | null $maxDate): static
+    /** Latest selectable date: Carbon / DateTime, or a date string. */
+    public function maxDate(DateTimeInterface | string | Closure | null $maxDate): static
     {
         $this->maxDate = $maxDate;
 
@@ -342,19 +424,20 @@ class HebrewDatePicker extends Field
     {
         return array_filter([
             'calendar' => $this->evaluate($this->calendar),
-            'mode' => $this->evaluate($this->range) ? 'range' : 'single',
-            'precision' => $this->evaluate($this->yearOnly) ? 'year' : ($this->evaluate($this->monthOnly) ? 'month' : 'day'),
-            'time' => $this->evaluate($this->time),
-            'seconds' => $this->evaluate($this->seconds),
+            'mode' => $this->isRange() ? 'range' : 'single',
+            'precision' => $this->getPrecision(),
+            'time' => $this->hasTime(),
+            'seconds' => $this->hasSeconds(),
             'timeFormat' => $this->evaluate($this->timeFormat),
             'timeStyle' => $this->evaluate($this->timeStyle),
             'diaspora' => $this->evaluate($this->diaspora),
             'outsideDays' => $this->evaluate($this->outsideDays),
             'rounded' => $this->evaluate($this->rounded),
             'headerBorder' => $this->evaluate($this->headerBorder),
-            'lang' => $this->evaluate($this->lang),
+            'lang' => $this->getPickerLang(),
+            'locale' => $this->getPickerLocale(),
             'displayCalendar' => $this->evaluate($this->displayCalendar) ?? $this->evaluate($this->calendar),
-            'labels' => $this->resolveLabels(),
+            'labels' => $this->getPickerLang() === 'auto' ? null : $this->getPickerLabels(),
             'highlightHolidays' => $this->evaluate($this->holidays),
             'highlightShabbat' => $this->evaluate($this->shabbat),
             'showParasha' => $this->evaluate($this->parasha),
@@ -367,8 +450,8 @@ class HebrewDatePicker extends Field
             'openOnInputClick' => $this->evaluate($this->openOnInputClick),
             'inline' => $this->evaluate($this->inline),
             'primaryColor' => $this->evaluate($this->primaryColor),
-            'min' => $this->evaluate($this->minDate),
-            'max' => $this->evaluate($this->maxDate),
+            'min' => $this->getMinDate(),
+            'max' => $this->getMaxDate(),
         ], fn ($value) => $value !== null);
     }
 
@@ -377,19 +460,109 @@ class HebrewDatePicker extends Field
         return (bool) $this->evaluate($this->inline);
     }
 
-    /**
-     * Resolve the picker labels for the current language from the (publishable)
-     * translation file. Returns null when no translation array is available, so
-     * the JS picker falls back to its built-in he/en preset.
-     */
-    protected function resolveLabels(): ?array
+    public function isRange(): bool
     {
-        $lang = $this->evaluate($this->lang)
-            ?? config('filament-hebrew-datepicker.defaults.lang')
-            ?? 'he';
+        return (bool) $this->evaluate($this->range);
+    }
 
-        $labels = trans('filament-hebrew-datepicker::picker.labels', [], $lang);
+    public function hasTime(): bool
+    {
+        return (bool) $this->evaluate($this->time);
+    }
 
-        return is_array($labels) ? $labels : null;
+    public function hasSeconds(): bool
+    {
+        return (bool) $this->evaluate($this->seconds);
+    }
+
+    public function hasDateHint(): bool
+    {
+        return (bool) $this->evaluate($this->showDateHint);
+    }
+
+    /** 'day', 'month' or 'year'. */
+    public function getPrecision(): string
+    {
+        return match (true) {
+            (bool) $this->evaluate($this->yearOnly) => 'year',
+            (bool) $this->evaluate($this->monthOnly) => 'month',
+            default => 'day',
+        };
+    }
+
+    /** "YYYY-MM-DD", or null when there is no limit. */
+    public function getMinDate(): ?string
+    {
+        return DateValue::format($this->evaluate($this->minDate));
+    }
+
+    /** "YYYY-MM-DD", or null when there is no limit. */
+    public function getMaxDate(): ?string
+    {
+        return DateValue::format($this->evaluate($this->maxDate));
+    }
+
+    /**
+     * The labels in the field's language, from the (publishable) translation files.
+     * What a published file doesn't have is filled in from the package's own.
+     *
+     * @return array<string, mixed>
+     */
+    public function getPickerLabels(): array
+    {
+        $key = 'filament-hebrew-datepicker::picker.labels';
+        $locale = $this->getLabelsLocale();
+        $defaults = (require __DIR__ . '/../../../resources/lang/' . ($this->isRightToLeft($locale) ? 'he' : 'en') . '/picker.php')['labels'];
+        $labels = trans($key, [], $locale);
+
+        return is_array($labels) ? [...$defaults, ...$labels] : $defaults;
+    }
+
+    /** The JS picker's language — it also sets the direction: 'he' (RTL), 'en' (LTR) or 'auto'. */
+    protected function getPickerLang(): string
+    {
+        if ($this->getLang() === 'auto') {
+            return 'auto';
+        }
+
+        return $this->isRightToLeft($this->getLabelsLocale()) ? 'he' : 'en';
+    }
+
+    /** Locale of the month names, when it isn't simply Hebrew or English. */
+    protected function getPickerLocale(): ?string
+    {
+        $locale = $this->getLabelsLocale();
+
+        return in_array($locale, ['he', 'en'], true) ? null : str_replace('_', '-', $locale);
+    }
+
+    protected function getLang(): string
+    {
+        return $this->evaluate($this->lang) ?? app()->getLocale();
+    }
+
+    /** The locale whose labels are used: the field's own if it has any, else 'he' / 'en'. */
+    protected function getLabelsLocale(): string
+    {
+        $lang = $this->getLang();
+
+        if ($lang === 'auto') {
+            $lang = app()->getLocale();
+        }
+
+        $language = strtolower(strtok($lang, '_-'));
+
+        foreach ([$lang, $language] as $locale) {
+            if (app('translator')->hasForLocale('filament-hebrew-datepicker::picker.labels', $locale)) {
+                return $locale;
+            }
+        }
+
+        return $language === 'iw' ? 'he' : 'en';
+    }
+
+    protected function isRightToLeft(string $locale): bool
+    {
+        return in_array(strtolower(strtok($locale, '_-')), ['he', 'iw', 'yi', 'ar', 'fa', 'ur'], true);
     }
 }

@@ -44,11 +44,11 @@ return [
         'openOnInputClick' => true,    // input click opens (Gregorian); false = icon only [true]
         'showDateHint' => false,       // show the other-calendar date by label  [false]
 
-        // --- limits (ISO "YYYY-MM-DD" or null) ---
+        // --- limits (a date string or null) ---
         'minDate' => null,             // earliest selectable date
         'maxDate' => null,             // latest selectable date
 
         // --- language ---
-        'lang' => null,                // 'he' | 'en' | null (package default 'he')
+        'lang' => null,                // 'he' | 'en' | 'auto' (the page's lang) | null = the app's locale
     ],
 ];

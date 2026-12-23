@@ -17,6 +17,8 @@ var DEFAULT_LABELS = {
   jumpNextYear: "\u05E9\u05E0\u05D4 \u05E7\u05D3\u05D9\u05DE\u05D4",
   hebrewPreview: "\u05E2\u05D1\u05E8\u05D9",
   gregorianPreview: "\u05DC\u05D5\u05E2\u05D6\u05D9",
+  openPicker: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05DC\u05D5\u05D7 \u05D4\u05E9\u05E0\u05D4",
+  popupTitle: "\u05DC\u05D5\u05D7 \u05E9\u05E0\u05D4",
   presetToday: "\u05D4\u05D9\u05D5\u05DD",
   presetYesterday: "\u05D0\u05EA\u05DE\u05D5\u05DC",
   presetLast7Days: "7 \u05D4\u05D9\u05DE\u05D9\u05DD \u05D4\u05D0\u05D7\u05E8\u05D5\u05E0\u05D9\u05DD",
@@ -46,6 +48,8 @@ var DEFAULT_LABELS_EN = {
   jumpNextYear: "Next year",
   hebrewPreview: "Hebrew",
   gregorianPreview: "Gregorian",
+  openPicker: "Open the calendar",
+  popupTitle: "Calendar",
   presetToday: "Today",
   presetYesterday: "Yesterday",
   presetLast7Days: "Last 7 days",
@@ -60,48 +64,14 @@ var DEFAULT_LABELS_EN = {
 function langPreset(lang) {
   return lang === "en" ? { labels: { ...DEFAULT_LABELS_EN }, locale: "en-US" } : { labels: { ...DEFAULT_LABELS }, locale: "he-IL" };
 }
-var globalConfig = {
-  calendar: "hebrew",
-  highlightShabbat: true,
-  highlightHolidays: true,
-  showParasha: true,
-  showTooltips: true,
-  outsideDays: true,
-  diaspora: false,
-  displayCalendar: "hebrew",
-  time: false,
-  seconds: false,
-  timeFormat: "24",
-  timeStyle: "normal",
-  lang: "he",
-  rounded: false,
-  headerBorder: true,
-  primaryColor: "",
-  size: "md",
-  compact: false,
-  closeOnSelect: true,
-  locale: "he-IL",
-  labels: { ...DEFAULT_LABELS }
-};
-function setGlobalConfig(partial) {
-  if (partial.labels) {
-    globalConfig.labels = { ...globalConfig.labels, ...partial.labels };
-    delete partial.labels;
-  }
-  Object.assign(globalConfig, partial);
-  return getGlobalConfig();
-}
-function getGlobalConfig() {
-  return { ...globalConfig, labels: { ...globalConfig.labels } };
-}
-function resetGlobalConfig() {
-  setGlobalConfig({
+function defaultSettings() {
+  return {
     calendar: "hebrew",
     highlightShabbat: true,
     highlightHolidays: true,
     showParasha: true,
     showTooltips: true,
-    outsideDays: false,
+    outsideDays: true,
     diaspora: false,
     displayCalendar: "hebrew",
     time: false,
@@ -110,26 +80,85 @@ function resetGlobalConfig() {
     timeStyle: "normal",
     lang: "he",
     rounded: false,
+    headerBorder: true,
     primaryColor: "",
     size: "md",
     compact: false,
     closeOnSelect: true,
-    locale: "he-IL",
-    labels: { ...DEFAULT_LABELS }
-  });
+    rangeBehavior: "adjust",
+    emitPartial: false,
+    singleDayRange: false,
+    zIndex: null,
+    locale: "he-IL"
+  };
+}
+var STATE_KEY = /* @__PURE__ */ Symbol.for("@simplix-systems/hebrew-date-picker:config");
+function state() {
+  var _a;
+  const g = globalThis;
+  return (_a = g[STATE_KEY]) != null ? _a : g[STATE_KEY] = { settings: defaultSettings(), labels: {} };
+}
+var isHebrewLocale = (locale) => /^(he|iw)\b/i.test(locale);
+function setGlobalConfig(partial) {
+  const { labels, ...settings } = partial;
+  const s = state();
+  if (labels) s.labels = { ...s.labels, ...labels };
+  Object.assign(s.settings, settings);
+  return getGlobalConfig();
+}
+function getGlobalConfig() {
+  const { settings, labels } = state();
+  const preset = settings.lang === "en" ? DEFAULT_LABELS_EN : DEFAULT_LABELS;
+  return { ...defaultSettings(), ...settings, labels: { ...preset, ...labels } };
+}
+function resetGlobalConfig() {
+  const s = state();
+  s.settings = defaultSettings();
+  s.labels = {};
+}
+function pageLang(el2) {
+  var _a, _b;
+  let node = el2 != null ? el2 : null;
+  while (node) {
+    const l = node.getAttribute("lang");
+    if (l && l !== "auto") return l;
+    node = (_b = (_a = node.parentElement) != null ? _a : node.getRootNode().host) != null ? _b : null;
+  }
+  return typeof document !== "undefined" && document.documentElement.lang || "";
+}
+function resolveLang(lang, el2) {
+  if (lang !== "auto") return lang;
+  const l = pageLang(el2);
+  return !l || isHebrewLocale(l) ? "he" : "en";
+}
+function resolveLabels(lang, own) {
+  const { settings, labels } = state();
+  const inherits = settings.lang === "auto" || settings.lang === lang;
+  return { ...langPreset(lang).labels, ...inherits ? labels : {}, ...own };
+}
+function resolveLocale(lang, own) {
+  if (own) return own;
+  const { locale, lang: globalLang } = state().settings;
+  if (lang === "en") return isHebrewLocale(locale) ? "en-US" : locale;
+  return isHebrewLocale(locale) || globalLang === "he" ? locale : "he-IL";
+}
+function watchPageLang(onChange) {
+  if (typeof MutationObserver === "undefined" || typeof document === "undefined") return () => {
+  };
+  const mo = new MutationObserver(onChange);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"], subtree: true });
+  return () => mo.disconnect();
 }
 
 // src/core/hebrew.ts
-var fmtNum = new Intl.DateTimeFormat("en-u-ca-hebrew", {
-  day: "numeric",
-  month: "numeric",
-  year: "numeric"
-});
-function hebMonthFmt() {
-  return new Intl.DateTimeFormat(getGlobalConfig().locale + "-u-ca-hebrew", {
+var monthFmtCache = {};
+function hebMonthFmt(locale) {
+  var _a;
+  return (_a = monthFmtCache[locale]) != null ? _a : monthFmtCache[locale] = new Intl.DateTimeFormat(locale + "-u-ca-hebrew", {
     month: "long"
   });
 }
+var monthNameCache = {};
 var G_HUNDREDS = ["", "\u05E7", "\u05E8", "\u05E9", "\u05EA", "\u05EA\u05E7", "\u05EA\u05E8", "\u05EA\u05E9", "\u05EA\u05EA", "\u05EA\u05EA\u05E7"];
 var G_TENS = ["", "\u05D9", "\u05DB", "\u05DC", "\u05DE", "\u05E0", "\u05E1", "\u05E2", "\u05E4", "\u05E6"];
 var G_ONES = ["", "\u05D0", "\u05D1", "\u05D2", "\u05D3", "\u05D4", "\u05D5", "\u05D6", "\u05D7", "\u05D8"];
@@ -179,83 +208,111 @@ function hebDayGematria(d) {
   const o = d % 10;
   return G_TENS[t] + "\u05F4" + G_ONES[o];
 }
-function toInt(v) {
-  const m = String(v).match(/-?\d+/);
-  return m ? parseInt(m[0], 10) : NaN;
+var DAY_MS = 864e5;
+var EPOCH_DAY = -2092590;
+function dayNumber(date) {
+  return (/* @__PURE__ */ new Date(0)).setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
+}
+function dateOfDay(day) {
+  const utc = new Date(day * DAY_MS);
+  const d = new Date(2e3, 0, 1, 12);
+  d.setFullYear(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+  return d;
+}
+function moladDay(hebYear) {
+  const months = Math.floor((235 * hebYear - 234) / 19);
+  const day = 29 * months + Math.floor((12084 + 13753 * months) / 25920);
+  const weekday = ((day + 1) % 7 + 7) % 7;
+  return weekday === 0 || weekday === 3 || weekday === 5 ? day + 1 : day;
+}
+function newYearDay(hebYear) {
+  const day = moladDay(hebYear);
+  if (moladDay(hebYear + 1) - day === 356) return EPOCH_DAY + day + 2;
+  if (day - moladDay(hebYear - 1) === 382) return EPOCH_DAY + day + 1;
+  return EPOCH_DAY + day;
 }
 function gregToHebParts(date) {
-  const parts = fmtNum.formatToParts(date);
-  return {
-    year: toInt(parts.find((p) => p.type === "year").value),
-    month: parts.find((p) => p.type === "month").value,
-    day: toInt(parts.find((p) => p.type === "day").value)
-  };
+  const day = dayNumber(date);
+  let year = Math.floor((day - EPOCH_DAY) / 365.2468) + 1;
+  while (newYearDay(year) > day) year--;
+  while (newYearDay(year + 1) <= day) year++;
+  let left = day - newYearDay(year);
+  const { months } = yearStructure(year);
+  let i = 0;
+  while (left >= months[i].days) left -= months[i++].days;
+  return { year, month: months[i].num, day: left + 1 };
 }
-function hebMonthName(date) {
-  return hebMonthFmt().format(date).replace(/וון/g, "\u05D5\u05DF");
+function hebMonthName(date, locale = getGlobalConfig().locale) {
+  var _a, _b;
+  const { month } = gregToHebParts(date);
+  const year = month === "Adar" ? 5785 : 5784;
+  return (_b = monthNameCache[_a = `${month}|${locale}`]) != null ? _b : monthNameCache[_a] = hebMonthFmt(locale).format(hebToGreg(year, month, 15)).replace(/וון/g, "\u05D5\u05DF");
 }
-function hebFullString(date) {
+function hebFullString(date, locale) {
   const p = gregToHebParts(date);
-  return `${hebDayGematria(p.day)} ${hebMonthName(date)} ${hebYearGematria(p.year)}`;
+  return `${hebDayGematria(p.day)} ${hebMonthName(date, locale)} ${hebYearGematria(p.year)}`;
 }
 var yearCache = {};
-function buildYear(hebYear) {
+var namedCache = {};
+function buildYear(hebYear, locale = getGlobalConfig().locale) {
+  var _a, _b;
+  return (_b = namedCache[_a = `${hebYear}|${locale}`]) != null ? _b : namedCache[_a] = {
+    leap: yearStructure(hebYear).leap,
+    months: yearStructure(hebYear).months.map((m) => ({ ...m, name: hebMonthName(m.firstGreg, locale) }))
+  };
+}
+function yearStructure(hebYear) {
   if (yearCache[hebYear]) return yearCache[hebYear];
-  const baseGreg = hebYear - 3761;
-  const from = new Date(baseGreg, 7, 1, 12);
-  from.setFullYear(baseGreg);
-  const to = new Date(baseGreg + 1, 10, 30, 12);
-  to.setFullYear(baseGreg + 1);
-  const months = [];
-  let cur = null;
-  for (const d = new Date(from); d.getTime() <= to.getTime(); d.setDate(d.getDate() + 1)) {
-    const p = gregToHebParts(d);
-    if (p.year !== hebYear) {
-      if (cur) {
-        months.push(cur);
-        cur = null;
-      }
-      if (months.length > 0) break;
-      continue;
-    }
-    if (!cur || cur.num !== p.month) {
-      if (cur) months.push(cur);
-      cur = {
-        num: p.month,
-        name: hebMonthName(d),
-        firstGreg: new Date(d),
-        days: 1
-      };
-    } else {
-      cur.days++;
-    }
-  }
-  if (cur && !months.includes(cur)) months.push(cur);
-  const info = { months, leap: months.length === 13 };
-  yearCache[hebYear] = info;
-  return info;
+  let day = newYearDay(hebYear);
+  const length = newYearDay(hebYear + 1) - day;
+  const leap = length > 355;
+  const lengths = [
+    ["Tishri", 30],
+    ["Heshvan", length % 10 === 5 ? 30 : 29],
+    ["Kislev", length % 10 === 3 ? 29 : 30],
+    ["Tevet", 29],
+    ["Shevat", 30],
+    ...leap ? [["Adar I", 30], ["Adar II", 29]] : [["Adar", 29]],
+    ["Nisan", 30],
+    ["Iyar", 29],
+    ["Sivan", 30],
+    ["Tamuz", 29],
+    ["Av", 30],
+    ["Elul", 29]
+  ];
+  const months = lengths.map(([num, days]) => {
+    const month = { num, name: "", firstGreg: dateOfDay(day), days };
+    day += days;
+    return month;
+  });
+  return yearCache[hebYear] = { months, leap };
 }
 function hebToGreg(hebYear, monthNum, day) {
-  const info = buildYear(hebYear);
-  const m = info.months.find((mm) => mm.num === monthNum);
+  const m = yearStructure(hebYear).months.find((mm) => mm.num === monthNum);
   if (!m) return null;
   const clamped = Math.max(1, Math.min(m.days, day));
   const d = new Date(m.firstGreg);
   d.setDate(d.getDate() + (clamped - 1));
   return d;
 }
-function getMonthsForYear(hebYear) {
-  return buildYear(hebYear).months;
+function getMonthsForYear(hebYear, locale) {
+  return buildYear(hebYear, locale).months;
 }
 function isLeapYear(hebYear) {
-  return buildYear(hebYear).leap;
+  return yearStructure(hebYear).leap;
 }
-function hebMonthYearLabel(date) {
+function sameHebMonthInYear(hebYear, monthNum) {
+  var _a, _b;
+  const months = yearStructure(hebYear).months;
+  return (_b = (_a = months.find((m) => m.num === monthNum)) != null ? _a : months.find((m) => m.num === (monthNum === "Adar" ? "Adar II" : "Adar"))) != null ? _b : months[0];
+}
+function hebMonthYearLabel(date, locale) {
   const p = gregToHebParts(date);
-  return `${hebMonthName(date)} ${hebYearGematria(p.year)}`;
+  return `${hebMonthName(date, locale)} ${hebYearGematria(p.year)}`;
 }
 
 // src/core/jewish-events.ts
+var NAMES_LOCALE = "he-IL";
 var HOLIDAYS = {
   Tishri: {
     1: { name: "\u05E8\u05D0\u05E9 \u05D4\u05E9\u05E0\u05D4 \u05D0\u05F3", type: "yomtov" },
@@ -271,18 +328,7 @@ var HOLIDAYS = {
     21: { name: "\u05D4\u05D5\u05E9\u05E2\u05E0\u05D0 \u05E8\u05D1\u05D4", type: "cholhamoed" },
     22: { name: "\u05E9\u05DE\u05D9\u05E0\u05D9 \u05E2\u05E6\u05E8\u05EA / \u05E9\u05DE\u05D7\u05EA \u05EA\u05D5\u05E8\u05D4", type: "yomtov" }
   },
-  Kislev: {
-    25: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4 \u05D0\u05F3", type: "chanukah" },
-    26: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4 \u05D1\u05F3", type: "chanukah" },
-    27: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4 \u05D2\u05F3", type: "chanukah" },
-    28: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4 \u05D3\u05F3", type: "chanukah" },
-    29: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4 \u05D4\u05F3", type: "chanukah" },
-    30: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4 \u05D5\u05F3", type: "chanukah" }
-  },
   Tevet: {
-    1: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4", type: "chanukah" },
-    2: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4", type: "chanukah" },
-    3: { name: "\u05D7\u05E0\u05D5\u05DB\u05D4", type: "chanukah" },
     10: { name: "\u05E2\u05E9\u05E8\u05D4 \u05D1\u05D8\u05D1\u05EA", type: "fast" }
   },
   Shevat: {
@@ -319,7 +365,7 @@ var HOLIDAYS = {
   Sivan: {
     6: { name: "\u05E9\u05D1\u05D5\u05E2\u05D5\u05EA", type: "yomtov" }
   },
-  Tammuz: {
+  Tamuz: {
     17: { name: "\u05D9\u05F4\u05D6 \u05D1\u05EA\u05DE\u05D5\u05D6", type: "fast" }
   },
   Av: {
@@ -341,16 +387,24 @@ var HOLIDAYS_DIASPORA = {
     7: { name: "\u05E9\u05D1\u05D5\u05E2\u05D5\u05EA \u05D1\u05F3", type: "yomtov" }
   }
 };
+var CHANUKAH_DAYS = ["\u05D0\u05F3", "\u05D1\u05F3", "\u05D2\u05F3", "\u05D3\u05F3", "\u05D4\u05F3", "\u05D5\u05F3", "\u05D6\u05F3", "\u05D7\u05F3"];
+function getChanukah(p) {
+  if (p.month !== "Kislev" && p.month !== "Tevet") return null;
+  let day = p.day;
+  if (p.month === "Tevet") day += getMonthsForYear(p.year).find((m) => m.num === "Kislev").days;
+  const nth = CHANUKAH_DAYS[day - 25];
+  return nth ? { name: `\u05D7\u05E0\u05D5\u05DB\u05D4 ${nth}`, type: "chanukah" } : null;
+}
 function getHoliday(date, opts = {}) {
   const p = gregToHebParts(date);
   const monthHolidays = HOLIDAYS[p.month];
-  let holiday = monthHolidays && monthHolidays[p.day] || null;
+  let holiday = monthHolidays && monthHolidays[p.day] || getChanukah(p);
   if (opts.diaspora) {
     const d = HOLIDAYS_DIASPORA[p.month];
     if (d && d[p.day]) holiday = d[p.day];
   }
   if (date.getDay() === 6) {
-    if (p.month === "Tishri" && p.day === 3 || p.month === "Tammuz" && p.day === 17 || p.month === "Av" && p.day === 9 || (p.month === "Adar" || p.month === "Adar II") && p.day === 13) {
+    if (p.month === "Tishri" && p.day === 3 || p.month === "Tamuz" && p.day === 17 || p.month === "Av" && p.day === 9 || (p.month === "Adar" || p.month === "Adar II") && p.day === 13) {
       holiday = null;
     }
   } else {
@@ -360,7 +414,7 @@ function getHoliday(date, opts = {}) {
         prev.setDate(prev.getDate() - 1);
         if (prev.getDay() === 6) return { name: "\u05E6\u05D5\u05DD \u05D2\u05D3\u05DC\u05D9\u05D4 (\u05E0\u05D3\u05D7\u05D4)", type: "fast" };
       }
-      if (p.month === "Tammuz" && p.day === 18) {
+      if (p.month === "Tamuz" && p.day === 18) {
         const prev = new Date(date);
         prev.setDate(prev.getDate() - 1);
         if (prev.getDay() === 6) return { name: "\u05D9\u05F4\u05D6 \u05D1\u05EA\u05DE\u05D5\u05D6 (\u05E0\u05D3\u05D7\u05D4)", type: "fast" };
@@ -385,14 +439,14 @@ function getRoshChodesh(date) {
   const p = gregToHebParts(date);
   if (p.day === 1) {
     if (p.month === "Tishri") return null;
-    return { name: "\u05E8\u05D0\u05E9 \u05D7\u05D5\u05D3\u05E9 " + hebMonthName(date), type: "roshchodesh" };
+    return { name: "\u05E8\u05D0\u05E9 \u05D7\u05D5\u05D3\u05E9 " + hebMonthName(date, NAMES_LOCALE), type: "roshchodesh" };
   }
   if (p.day === 30) {
     const next = new Date(date);
     next.setDate(next.getDate() + 1);
     const np = gregToHebParts(next);
     if (np.day === 1 && np.month !== "Tishri") {
-      return { name: "\u05E8\u05D0\u05E9 \u05D7\u05D5\u05D3\u05E9 " + hebMonthName(next), type: "roshchodesh" };
+      return { name: "\u05E8\u05D0\u05E9 \u05D7\u05D5\u05D3\u05E9 " + hebMonthName(next, NAMES_LOCALE), type: "roshchodesh" };
     }
   }
   return null;
@@ -454,8 +508,6 @@ var PARASHOT = [
   "\u05D4\u05D0\u05D6\u05D9\u05E0\u05D5",
   "\u05D5\u05D6\u05D0\u05EA \u05D4\u05D1\u05E8\u05DB\u05D4"
 ];
-var SEG2_PAIRS = [42, 39];
-var SEG3_PAIRS = [51];
 function pad2(n) {
   return String(n).padStart(2, "0");
 }
@@ -490,65 +542,49 @@ var yearParashaCache = {};
 function buildYearParashot(hebYear, diaspora) {
   const cacheKey = `${hebYear}:${diaspora ? "d" : "i"}`;
   if (yearParashaCache[cacheKey]) return yearParashaCache[cacheKey];
-  const info = buildYear(hebYear);
-  const tishri = info.months.find((m) => m.num === "Tishri");
-  if (!tishri) return {};
-  const stOffset = diaspora ? 23 : 22;
-  const d23 = new Date(tishri.firstGreg);
-  d23.setDate(d23.getDate() + stOffset);
-  const firstShabbat = new Date(d23);
-  while (firstShabbat.getDay() !== 6) firstShabbat.setDate(firstShabbat.getDate() + 1);
-  const nextInfo = buildYear(hebYear + 1);
-  const nextTishri = nextInfo.months.find((m) => m.num === "Tishri");
-  const endDate = new Date(nextTishri.firstGreg);
-  endDate.setDate(endDate.getDate() + (stOffset - 1));
-  const all = [];
-  const cur = new Date(firstShabbat);
-  while (cur <= endDate) {
-    all.push(new Date(cur));
-    cur.setDate(cur.getDate() + 7);
-  }
+  const on = (year, month, day) => hebToGreg(year, month, day);
+  const simchatTorah = diaspora ? 23 : 22;
+  const endDate = on(hebYear + 1, "Tishri", simchatTorah);
   const result = {};
-  const R = [];
-  for (const s of all) {
-    const fest = festivalShabbatLabel(s, diaspora);
-    if (fest) result[toISOlocal(s)] = fest;
-    else R.push(s);
+  const shabbatot = [];
+  const cur = on(hebYear, "Tishri", simchatTorah);
+  cur.setDate(cur.getDate() + 1);
+  while (cur.getDay() !== 6) cur.setDate(cur.getDate() + 1);
+  for (; cur <= endDate; cur.setDate(cur.getDate() + 7)) {
+    const fest = festivalShabbatLabel(cur, diaspora);
+    if (fest) result[toISOlocal(cur)] = fest;
+    else shabbatot.push(new Date(cur));
   }
-  const av10 = hebToGreg(hebYear, "Av", 10);
-  const av10t = av10 ? av10.getTime() : Infinity;
-  let idxDevarim = -1;
-  R.forEach((d, i) => {
-    if (d.getTime() < av10t) idxDevarim = i;
-  });
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const combinedSet = /* @__PURE__ */ new Set();
-  const slotsA = idxDevarim + 1;
-  let needA = clamp(44 - slotsA, 0, 6);
-  const spring = info.leap ? [] : [22, 27, 29, 32];
-  const springUsed = Math.min(spring.length, needA);
-  for (let i = 0; i < springUsed; i++) combinedSet.add(spring[i]);
-  needA -= springUsed;
-  for (let i = 0; i < needA && i < SEG2_PAIRS.length; i++) {
-    combinedSet.add(SEG2_PAIRS[i]);
-  }
-  const slotsB = R.length - 1 - idxDevarim;
-  const cB = clamp(9 - slotsB, 0, SEG3_PAIRS.length);
-  for (let i = 0; i < cB; i++) combinedSet.add(SEG3_PAIRS[i]);
-  let paraIdx = 1;
-  for (const shab of R) {
-    if (paraIdx > 53) break;
-    const iso = toISOlocal(shab);
-    if (combinedSet.has(paraIdx)) {
-      result[iso] = PARASHOT[paraIdx] + "-" + PARASHOT[paraIdx + 1];
-      paraIdx += 2;
-    } else {
-      result[iso] = PARASHOT[paraIdx];
-      paraIdx += 1;
+  const leap = isLeapYear(hebYear);
+  const pesach = on(hebYear, "Nisan", 15);
+  const beforePesach = shabbatot.filter((d) => d < pesach).length;
+  const segments = [
+    // A leap year joins nothing before the summer, so its anchor is the count itself.
+    { before: pesach, last: leap ? beforePesach : 25, pairs: [22] },
+    // Pesach → Tisha B'Av. The spring pairs exist only in a common year; the
+    // summer ones (Matot-Masei, then Chukat-Balak) fill what is still missing.
+    { before: on(hebYear, "Av", 10), last: 44, pairs: leap ? [42, 39] : springPairs(hebYear, diaspora) },
+    { before: new Date(endDate.getTime() + 1), last: 53, pairs: [51] }
+  ];
+  let para = 1;
+  let i = 0;
+  for (const seg of segments) {
+    let end = i;
+    while (end < shabbatot.length && shabbatot[end] < seg.before) end++;
+    const missing = seg.last - para + 1 - (end - i);
+    const joined = new Set(seg.pairs.slice(0, Math.max(0, missing)));
+    for (; i < end && para <= 53; i++) {
+      const pair = joined.has(para);
+      result[toISOlocal(shabbatot[i])] = pair ? `${PARASHOT[para]}-${PARASHOT[para + 1]}` : PARASHOT[para];
+      para += pair ? 2 : 1;
     }
   }
   yearParashaCache[cacheKey] = result;
   return result;
+}
+function springPairs(hebYear, diaspora) {
+  const pesachOnShabbat = hebToGreg(hebYear, "Nisan", 15).getDay() === 6;
+  return !diaspora && pesachOnShabbat ? [27, 29, 42, 39, 32] : [27, 29, 32, 42, 39];
 }
 function getParasha(date, opts = {}) {
   if (date.getDay() !== 6) return null;
@@ -606,11 +642,47 @@ var MIN_ISO = toISO(MIN_DATE);
 function clampToMin(d) {
   return d.getTime() < MIN_DATE.getTime() ? new Date(MIN_DATE) : d;
 }
-function gregMonthNames() {
-  const fmt = new Intl.DateTimeFormat(getGlobalConfig().locale, {
-    month: "long"
-  });
+function gregMonthNames(locale = getGlobalConfig().locale) {
+  const fmt = new Intl.DateTimeFormat(locale, { month: "long" });
   return Array.from({ length: 12 }, (_, i) => fmt.format(new Date(2021, i, 1)));
+}
+function realDate(y, month, day) {
+  const d = new Date(2e3, month - 1, day);
+  d.setFullYear(y, month - 1, day);
+  return d.getMonth() === month - 1 && d.getDate() === day ? d : null;
+}
+function makeISO(y, month, day) {
+  return toISO(realDate(y, month, day));
+}
+function splitDateTime(value) {
+  const s = String(value != null ? value : "").trim();
+  const m = s.match(
+    /^(-?\d+-\d{1,2}-\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/i
+  );
+  if (!m || !parseISO(m[1])) return { date: "", time: "" };
+  if (m[5]) {
+    const instant = new Date(s.replace(" ", "T"));
+    if (!isNaN(instant.getTime())) {
+      const t = [instant.getHours(), instant.getMinutes(), instant.getSeconds()];
+      return { date: toISO(instant), time: t.map(pad).join(":") };
+    }
+  }
+  const date = toISO(parseISO(m[1]));
+  return { date, time: m[2] ? `${m[2].padStart(2, "0")}:${m[3]}:${m[4] || "00"}` : "" };
+}
+function isOutOfRange(first, last, min, max) {
+  if (compareISO(last, MIN_ISO) < 0) return true;
+  const lo = splitDateTime(min).date;
+  const hi = splitDateTime(max).date;
+  return !!lo && compareISO(last, lo) < 0 || !!hi && compareISO(first, hi) > 0;
+}
+function isBlocked(first, last, rules) {
+  var _a, _b;
+  if ((_a = rules.isDateDisabled) == null ? void 0 : _a.call(rules, first)) return true;
+  return !!((_b = rules.disabledDates) == null ? void 0 : _b.some((d) => {
+    const [from, to] = typeof d === "string" ? [d, d] : [d.start, d.end];
+    return compareISO(from, first) <= 0 && compareISO(last, to) <= 0;
+  }));
 }
 function compareISO(a, b) {
   if (a === b) return 0;
@@ -640,147 +712,86 @@ var EVENT_TYPE_CLASS = {
 var CalendarView = class {
   constructor(root, opt) {
     this.gridView = null;
-    /** Start year of the visible 20-year block (years view). null = derive from selection. */
-    this.yearBlockStart = null;
     /** Last day-cell click, for manual double-click detection. */
     this.lastClick = null;
-    // ===== Keyboard =====
-    this.onKey = (e) => {
-      const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"];
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (this.gridView === "years") {
-          if (this.opt.precision === "year") {
-            this.commit();
-          } else {
-            this.gridView = "months";
-            this.render();
-          }
-        } else if (this.gridView === "months") {
-          if (this.opt.precision === "month") {
-            this.commit();
-          } else {
-            this.gridView = null;
-            this.render();
-          }
-        } else {
-          this.commit();
-        }
-        return;
-      }
-      if (!arrows.includes(e.key)) return;
-      e.preventDefault();
-      if (this.gridView === "months") {
-        this.keyMonths(e);
-        return;
-      }
-      if (this.gridView === "years") {
-        this.keyYears(e);
-        return;
-      }
-      if (this.opt.type === "gregorian") {
-        let dt = new Date(this.greg.getFullYear(), this.greg.getMonth(), this.greg.getDate());
-        if (e.key === "ArrowRight") dt.setDate(dt.getDate() - 1);
-        else if (e.key === "ArrowLeft") dt.setDate(dt.getDate() + 1);
-        else if (e.key === "ArrowUp") dt.setDate(dt.getDate() - 7);
-        else if (e.key === "ArrowDown") dt.setDate(dt.getDate() + 7);
-        else if (e.key === "PageUp") {
-          if (e.shiftKey) dt.setFullYear(dt.getFullYear() - 1);
-          else dt.setMonth(dt.getMonth() - 1);
-        } else if (e.key === "PageDown") {
-          if (e.shiftKey) dt.setFullYear(dt.getFullYear() + 1);
-          else dt.setMonth(dt.getMonth() + 1);
-        } else if (e.key === "Home") dt = makeGreg(dt.getFullYear(), dt.getMonth(), 1);
-        else if (e.key === "End") dt = makeGreg(dt.getFullYear(), dt.getMonth(), 31);
-        this.greg = clampToMin(dt);
-        this.heb = { ...gregToHebParts(this.greg) };
-        this.render();
-        this.changed();
-      } else {
-        let gr = hebToGreg(this.heb.year, this.heb.month, this.heb.day);
-        if (!gr) return;
-        gr = new Date(gr.getFullYear(), gr.getMonth(), gr.getDate());
-        if (e.key === "PageUp" && e.shiftKey) {
-          this.hebYearJump(-1);
-          this.changed();
-          return;
-        }
-        if (e.key === "PageDown" && e.shiftKey) {
-          this.hebYearJump(1);
-          this.changed();
-          return;
-        }
-        if (e.key === "ArrowRight") gr.setDate(gr.getDate() - 1);
-        else if (e.key === "ArrowLeft") gr.setDate(gr.getDate() + 1);
-        else if (e.key === "ArrowUp") gr.setDate(gr.getDate() - 7);
-        else if (e.key === "ArrowDown") gr.setDate(gr.getDate() + 7);
-        else if (e.key === "PageUp") gr.setDate(gr.getDate() - 29);
-        else if (e.key === "PageDown") gr.setDate(gr.getDate() + 29);
-        else if (e.key === "Home") {
-          this.heb.day = 1;
-          this.render();
-          this.changed();
-          return;
-        } else if (e.key === "End") {
-          const cm = getMonthsForYear(this.heb.year).find((m) => m.num === this.heb.month);
-          if (cm) this.heb.day = cm.days;
-          this.render();
-          this.changed();
-          return;
-        }
-        this.greg = clampToMin(gr);
-        this.heb = { ...gregToHebParts(this.greg) };
-        this.render();
-        this.changed();
-      }
-    };
-    this.root = root;
-    this.opt = opt;
-    const init = opt.value ? parseISO(opt.value) : null;
-    this.greg = init || /* @__PURE__ */ new Date();
-    this.heb = { ...gregToHebParts(this.greg) };
-    if (opt.precision === "month") this.gridView = "months";
-    else if (opt.precision === "year") this.gridView = "years";
-    this.root.classList.add("hdp-cal");
-    this.root.classList.add(opt.type === "hebrew" ? "hdp-cal-hebrew" : "hdp-cal-greg");
-    this.root.tabIndex = 0;
-    this.root.addEventListener("keydown", this.onKey);
-    this.root.addEventListener("mouseleave", () => {
+    this.onLeave = () => {
       if (this.opt.rangeStart && !this.opt.rangeEnd) {
         if (this.opt.onHoverEnd) this.opt.onHoverEnd();
         else this.clearPreview();
       }
-    });
+    };
+    // ===== Keyboard =====
+    this.onKey = (e) => {
+      if (e.key === "Enter") {
+        if (e.target !== this.root) return;
+        e.preventDefault();
+        if (this.gridView === "years" && this.opt.precision !== "year") this.showGrid("months");
+        else if (this.gridView === "months" && this.opt.precision === "day") this.showGrid(null);
+        else this.commit();
+        return;
+      }
+      const move = this.keyTarget(e);
+      if (!move) return;
+      e.preventDefault();
+      move();
+    };
+    var _a;
+    this.root = root;
+    this.opt = opt;
+    const value = parseISO(opt.value);
+    this.selected = value ? toISO(value) : null;
+    this.moveTo(value != null ? value : this.clampToLimits((_a = parseISO(opt.openOn)) != null ? _a : /* @__PURE__ */ new Date()));
+    this.gridView = this.baseView();
+    this.root.classList.add("hdp-cal");
+    this.root.classList.add(opt.type === "hebrew" ? "hdp-cal-hebrew" : "hdp-cal-greg");
+    this.root.tabIndex = 0;
+    this.root.addEventListener("keydown", this.onKey);
+    this.root.addEventListener("mouseleave", this.onLeave);
     this.render();
   }
   destroy() {
     this.root.removeEventListener("keydown", this.onKey);
+    this.root.removeEventListener("mouseleave", this.onLeave);
     this.root.innerHTML = "";
     hideTip();
   }
+  /** The date under the cursor, at the view's precision. */
   getISO() {
-    if (this.opt.type === "gregorian") {
-      if (this.opt.precision === "year") return toISO(new Date(this.greg.getFullYear(), 0, 1));
-      return this.opt.precision === "month" ? toISO(new Date(this.greg.getFullYear(), this.greg.getMonth(), 1)) : toISO(this.greg);
-    }
-    if (this.opt.precision === "year") {
-      const firstMonth = getMonthsForYear(this.heb.year)[0].num;
-      const dy = hebToGreg(this.heb.year, firstMonth, 1);
-      return dy ? toISO(dy) : "";
-    }
-    const d = this.opt.precision === "month" ? hebToGreg(this.heb.year, this.heb.month, 1) : hebToGreg(this.heb.year, this.heb.month, this.heb.day);
-    return d ? toISO(d) : "";
+    const { precision, type } = this.opt;
+    if (precision === "day") return toISO(this.greg);
+    return snapToPrecision(toISO(this.greg), precision, type);
   }
+  /** Select a date and show it, or clear the selection (keeping the visible month). */
   setValue(iso) {
-    const d = iso ? parseISO(iso) : null;
+    const d = parseISO(iso);
+    this.selected = d ? toISO(d) : null;
     if (d) {
-      this.greg = d;
-      this.heb = { ...gregToHebParts(d) };
-      this.render();
+      this.moveTo(d);
+      this.gridView = this.baseView();
     }
+    this.render();
+  }
+  /** Whether the day — or, at a coarser precision, its month / year — is selectable. */
+  canPick(iso) {
+    return isPickable(iso, this.opt);
+  }
+  /** The grid this picker picks from: days, or months / years at that precision. */
+  baseView() {
+    return this.opt.precision === "month" ? "months" : this.opt.precision === "year" ? "years" : null;
   }
   focus() {
-    this.root.focus();
+    this.root.focus({ preventScroll: true });
+  }
+  /** Handle a key as if it was pressed inside the grid (used by the input layer
+   * while focus is still on the field). */
+  pressKey(key, shiftKey = false) {
+    this.focus();
+    this.root.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, cancelable: true }));
+  }
+  /** Change options in place, keeping the visible month and the selection. */
+  update(options) {
+    Object.assign(this.opt, options);
+    this.render();
   }
   /** Update the highlighted range without changing the visible month. */
   setRange(start, end) {
@@ -833,6 +844,67 @@ var CalendarView = class {
       this.applyRange(cell, ds);
     });
   }
+  // ===== Cursor & limits =====
+  moveTo(d) {
+    this.greg = d;
+    this.heb = { ...gregToHebParts(d) };
+  }
+  /** Mouse browsing: any month down to the calendar's floor can be looked at. */
+  browse(d) {
+    this.moveTo(clampToMin(d));
+    this.render();
+  }
+  /** Keyboard: the cursor never leaves [min, max]. */
+  step(d) {
+    this.moveTo(this.clampToLimits(d));
+    const selects = this.gridView === this.baseView() && this.opt.markSelected !== false && !this.opt.readonly;
+    if (selects && this.canPick(toISO(this.greg))) {
+      this.selected = this.getISO();
+      this.render();
+      if (this.opt.onChange) this.opt.onChange(this.selected);
+    } else {
+      this.render();
+    }
+  }
+  clampToLimits(d) {
+    const iso = toISO(d);
+    const lo = splitDateTime(this.opt.min).date;
+    const hi = splitDateTime(this.opt.max).date;
+    if (lo && compareISO(iso, lo) < 0) return clampToMin(parseISO(lo));
+    if (hi && compareISO(iso, hi) > 0) return clampToMin(parseISO(hi));
+    return clampToMin(d);
+  }
+  /** Whether a month / year cell is closed: it can't be picked, or — when it only
+   * leads to a finer view — it has no day inside [min, max]. */
+  isUnitDisabled(date, unit) {
+    if (this.opt.precision === unit) return !this.canPick(toISO(date));
+    return isOutOfRange(...this.span(date, unit), this.opt.min, this.opt.max);
+  }
+  span(d, unit) {
+    return unitSpan(d, unit, this.opt.type);
+  }
+  /** The cursor moved `n` months, keeping its day (clamped to the month). */
+  monthsAway(n) {
+    if (this.opt.type === "gregorian") {
+      const total = this.greg.getFullYear() * 12 + this.greg.getMonth() + n;
+      return makeGreg(Math.floor(total / 12), (total % 12 + 12) % 12, this.greg.getDate());
+    }
+    let at = { year: this.heb.year, month: this.heb.month };
+    for (let i = 0; i < Math.abs(n); i++) at = neighborHebMonth(at, n < 0 ? -1 : 1);
+    return hebToGreg(at.year, at.month, this.heb.day);
+  }
+  /** The cursor moved `n` years, keeping its month and day (clamped). */
+  yearsAway(n) {
+    if (this.opt.type === "gregorian") {
+      return makeGreg(this.greg.getFullYear() + n, this.greg.getMonth(), this.greg.getDate());
+    }
+    const year = Math.max(1, this.heb.year + n);
+    return hebToGreg(year, sameHebMonthInYear(year, this.heb.month).num, this.heb.day);
+  }
+  cursorYear() {
+    return this.opt.type === "gregorian" ? this.greg.getFullYear() : this.heb.year;
+  }
+  // ===== Day interaction =====
   wireDay(cell, iso) {
     cell.dataset.iso = iso;
     this.applyRange(cell, iso);
@@ -844,8 +916,16 @@ var CalendarView = class {
     });
     cell.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      this.root.focus();
+      this.focus();
     });
+    cell.onclick = (e) => {
+      e.stopPropagation();
+      if (this.opt.readonly || !this.canPick(iso)) return;
+      this.activate(iso, () => {
+        this.moveTo(parseISO(iso));
+        this.commit();
+      });
+    };
   }
   /** Run a day's single-click action, detecting a double-click (same day within
    * ~350ms) and dispatching onDblPick instead — robust across grid rebuilds. */
@@ -853,7 +933,7 @@ var CalendarView = class {
     const now = Date.now();
     if (this.lastClick && this.lastClick.iso === iso && now - this.lastClick.t < 350) {
       this.lastClick = null;
-      if (this.opt.onDblPick && !this.isDisabled(iso)) {
+      if (this.opt.onDblPick) {
         this.opt.onDblPick(iso);
         return;
       }
@@ -861,26 +941,26 @@ var CalendarView = class {
     this.lastClick = { iso, t: now };
     single();
   }
+  /** Pick what the cursor stands on, if it may be picked. */
   commit() {
-    this.opt.onPick(this.getISO());
-  }
-  changed() {
-    if (this.opt.onChange) this.opt.onChange(this.getISO());
-  }
-  isDisabled(iso) {
-    if (compareISO(iso, MIN_ISO) < 0) return true;
-    if (this.opt.min && compareISO(iso, this.opt.min) < 0) return true;
-    if (this.opt.max && compareISO(iso, this.opt.max) > 0) return true;
-    return false;
+    if (this.opt.readonly || !this.canPick(toISO(this.greg))) return;
+    const iso = this.getISO();
+    this.selected = iso;
+    this.render();
+    this.opt.onPick(iso);
   }
   // ===== Rendering =====
   render() {
-    const keepFocus = typeof document !== "undefined" && (document.activeElement === this.root || this.root.contains(document.activeElement));
+    var _a;
+    const active = (_a = this.root.getRootNode().activeElement) != null ? _a : null;
+    const keepFocus = !!active && this.root.contains(active);
     hideTip();
     this.root.innerHTML = "";
-    if (this.opt.type === "gregorian") this.renderGreg();
-    else this.renderHeb();
-    if (keepFocus) this.root.focus();
+    if (this.gridView === "months") this.renderMonths();
+    else if (this.gridView === "years") this.renderYears();
+    else this.renderDays();
+    this.renderPreview();
+    if (keepFocus) this.focus();
   }
   makeHeader(titleNodes, onPrev, onNext, prevTip, nextTip, yearNav) {
     const head = el("div", "hdp-head");
@@ -888,6 +968,7 @@ var CalendarView = class {
       const b = el("button", cls);
       b.type = "button";
       b.innerHTML = html;
+      b.setAttribute("aria-label", tip);
       if (this.opt.showTooltips) b.title = tip;
       b.onclick = (e) => {
         e.stopPropagation();
@@ -903,6 +984,27 @@ var CalendarView = class {
     head.appendChild(navBtn("hdp-nav", "&#8250;", nextTip, onNext));
     if (yearNav) head.appendChild(navBtn("hdp-nav hdp-nav-year", "&#187;", yearNav.nextTip, yearNav.onNext));
     this.root.appendChild(head);
+  }
+  pill(text, tip, onClick) {
+    const b = el("button", "hdp-pill");
+    b.type = "button";
+    b.textContent = text;
+    if (this.opt.showTooltips) b.title = tip;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      onClick();
+    };
+    return b;
+  }
+  showGrid(view) {
+    this.gridView = view;
+    this.render();
+  }
+  yearText(y) {
+    return this.opt.type === "gregorian" ? String(y) : hebYearGematria(y);
+  }
+  yearPill() {
+    return this.pill(this.yearText(this.cursorYear()), this.opt.labels.pickYear, () => this.showGrid("years"));
   }
   weekdayRow() {
     const wk = el("div", "hdp-weekdays");
@@ -939,566 +1041,334 @@ var CalendarView = class {
       }
     }
   }
-  // ----- Gregorian -----
-  renderGreg() {
-    const cur = this.greg;
-    const curY = cur.getFullYear();
-    const curM = cur.getMonth();
-    const curD = cur.getDate();
-    const monthNames = gregMonthNames();
+  // ----- Day grid -----
+  renderDays() {
     const L = this.opt.labels;
-    const mBtn = pill(monthNames[curM], L.pickMonth, () => {
-      this.gridView = "months";
-      this.render();
-    });
-    const yBtn = pill(String(curY), L.pickYear, () => {
-      this.gridView = "years";
-      this.yearBlockStart = null;
-      this.render();
-    });
-    if (this.gridView === "months") {
-      this.makeHeader(
-        [pill(String(curY), L.pickYear, () => {
-          this.gridView = "years";
-          this.yearBlockStart = null;
-          this.render();
-        })],
-        () => this.shiftGregYear(-1),
-        () => this.shiftGregYear(1),
-        `${L.prevYear} (PgUp)`,
-        `${L.nextYear} (PgDn)`
-      );
-      this.renderGregMonthsGrid(curY, curM, curD);
-      return;
-    }
-    if (this.gridView === "years") {
-      const start = this.gregBlockStart(curY);
-      this.makeHeader(
-        [yearRangeLabel(start)],
-        () => this.pageGregYearBlock(-1),
-        () => this.pageGregYearBlock(1),
-        "PgUp",
-        "PgDn"
-      );
-      this.renderGregYearsGrid(start, curY, curM, curD);
-      return;
-    }
+    const greg = this.opt.type === "gregorian";
+    const monthOf = (d) => greg ? gregMonthNames(this.opt.locale)[d.getMonth()] : getMonthsForYear(gregToHebParts(d).year, this.opt.locale).find((m) => m.num === gregToHebParts(d).month).name;
+    const prevYear = this.cursorYear() - 1;
+    const named = (label, name) => greg ? label : `${label} - ${name}`;
     this.makeHeader(
-      [mBtn, yBtn],
-      () => this.shiftGregMonth(-1),
-      () => this.shiftGregMonth(1),
-      `${L.prevMonth} (PgUp)`,
-      `${L.nextMonth} (PgDn)`,
+      [this.pill(monthOf(this.greg), L.pickMonth, () => this.showGrid("months")), this.yearPill()],
+      () => this.browse(this.monthsAway(-1)),
+      () => this.browse(this.monthsAway(1)),
+      `${named(L.prevMonth, monthOf(this.monthsAway(-1)))} (PgUp)`,
+      `${named(L.nextMonth, monthOf(this.monthsAway(1)))} (PgDn)`,
       {
-        onPrev: () => this.shiftGregYear(-1),
-        onNext: () => this.shiftGregYear(1),
-        prevTip: `${L.jumpPrevYear} (Shift+PgUp)`,
-        nextTip: `${L.jumpNextYear} (Shift+PgDn)`
+        onPrev: () => this.browse(this.yearsAway(-1)),
+        onNext: () => this.browse(this.yearsAway(1)),
+        prevTip: `${named(L.jumpPrevYear, this.yearText(prevYear))} (Shift+PgUp)`,
+        nextTip: `${named(L.jumpNextYear, this.yearText(prevYear + 2))} (Shift+PgDn)`
       }
     );
+    const [firstISO, lastISO] = this.span(this.greg, "month");
+    const first = parseISO(firstISO);
+    const last = parseISO(lastISO);
     const sub = el("div", "hdp-sub");
-    sub.textContent = this.gregHebSubtitle(curY, curM);
+    sub.textContent = greg ? this.gregHebSubtitle(first, last) : this.hebGregSubtitle(first, last);
     this.root.appendChild(sub);
     this.weekdayRow();
     const grid = el("div", "hdp-grid");
-    const first = makeGreg(curY, curM, 1);
-    const firstWd = first.getDay();
-    const lastDay = makeGreg(curY, curM, 31).getDate();
-    const rows = Math.ceil((firstWd + lastDay) / 7);
-    const total = rows * 7;
-    const today = /* @__PURE__ */ new Date();
+    const lead = first.getDay();
+    const monthDays = greg ? last.getDate() : gregToHebParts(last).day;
+    const total = Math.ceil((lead + monthDays) / 7) * 7;
+    const todayISO = toISO(/* @__PURE__ */ new Date());
+    const cursorISO = toISO(this.greg);
     for (let i = 0; i < total; i++) {
-      const dayNum = i - firstWd + 1;
-      const inMonth = dayNum >= 1 && dayNum <= lastDay;
+      const offset = i - lead;
+      const inMonth = offset >= 0 && offset < monthDays;
       if (!inMonth && !this.opt.outsideDays) {
         grid.appendChild(el("div", "hdp-cell is-blank"));
         continue;
       }
       const date = new Date(first);
-      date.setDate(dayNum);
+      date.setDate(first.getDate() + offset);
       const iso = toISO(date);
       const cell = el("button", "hdp-cell");
       cell.type = "button";
+      cell.tabIndex = -1;
       if (!inMonth) cell.classList.add("is-outside");
-      if (inMonth && this.opt.markSelected !== false && dayNum === curD) cell.classList.add("is-selected");
-      if (sameDay(today, date)) cell.classList.add("is-today");
-      if (this.isDisabled(iso)) cell.classList.add("is-disabled");
-      cell.innerHTML = `<span class="hdp-num">${date.getDate()}</span><span class="hdp-gem-sm">${hebDayGematria(gregToHebParts(date).day)}</span>`;
+      if (inMonth && this.opt.markSelected !== false && iso === this.selected) cell.classList.add("is-selected");
+      if (iso === cursorISO) cell.classList.add("is-cursor");
+      if (iso === todayISO) cell.classList.add("is-today");
+      if (!this.canPick(iso)) {
+        cell.classList.add("is-disabled");
+        cell.setAttribute("aria-disabled", "true");
+      }
+      const gematria = hebDayGematria(gregToHebParts(date).day);
+      cell.innerHTML = greg ? `<span class="hdp-num">${date.getDate()}</span><span class="hdp-gem-sm">${gematria}</span>` : `<span class="hdp-gem">${gematria}</span><span class="hdp-num">${date.getDate()}</span>`;
       this.decorateDayCell(cell, date);
       this.wireDay(cell, iso);
-      cell.onclick = (e) => {
-        e.stopPropagation();
-        if (this.isDisabled(iso)) return;
-        this.activate(iso, () => {
-          this.greg = date;
-          this.heb = { ...gregToHebParts(date) };
-          this.render();
-          this.commit();
-        });
-      };
       grid.appendChild(cell);
     }
     this.root.appendChild(grid);
-    this.preview();
   }
-  renderGregMonthsGrid(curY, curM, curD) {
-    const grid = el("div", "hdp-mygrid hdp-mygrid-m");
-    gregMonthNames().forEach((n, i) => {
-      const c = el("button", "hdp-mycell" + (i === curM ? " is-selected" : ""));
-      c.type = "button";
-      c.textContent = n;
-      c.onclick = (e) => {
-        e.stopPropagation();
-        this.greg = clampToMin(makeGreg(curY, i, curD));
-        this.heb = { ...gregToHebParts(this.greg) };
-        if (this.opt.precision === "month") {
-          this.commit();
-        } else {
-          this.gridView = null;
-          this.render();
-        }
-      };
-      grid.appendChild(c);
-    });
-    this.root.appendChild(grid);
-    this.preview();
-  }
-  renderGregYearsGrid(start, selY, curM, curD) {
-    const grid = el("div", "hdp-mygrid hdp-mygrid-y");
-    const minYear = MIN_DATE.getFullYear();
-    for (let y = start; y <= start + YEAR_BLOCK - 1; y++) {
-      const c = el("button", "hdp-mycell" + (y === selY ? " is-selected" : ""));
-      c.type = "button";
-      c.textContent = String(y);
-      if (y < minYear) {
-        c.classList.add("is-disabled");
-        c.disabled = true;
-        grid.appendChild(c);
-        continue;
-      }
-      c.onclick = (e) => {
-        e.stopPropagation();
-        this.greg = clampToMin(makeGreg(y, curM, curD));
-        this.heb = { ...gregToHebParts(this.greg) };
-        if (this.opt.precision === "year") {
-          this.render();
-          this.commit();
-        } else {
-          this.gridView = "months";
-          this.yearBlockStart = null;
-          this.render();
-        }
-      };
-      grid.appendChild(c);
-    }
-    this.root.appendChild(grid);
-    this.preview();
-  }
-  gregHebSubtitle(curY, curM) {
-    const start = gregToHebParts(makeGreg(curY, curM, 1));
-    const end = gregToHebParts(makeGreg(curY, curM, 31));
-    const sName = getMonthsForYear(start.year).find((m) => m.num === start.month);
-    const eName = getMonthsForYear(end.year).find((m) => m.num === end.month);
-    if (!sName || !eName) return "";
+  gregHebSubtitle(first, last) {
+    const start = gregToHebParts(first);
+    const end = gregToHebParts(last);
+    const name = (p) => getMonthsForYear(p.year, this.opt.locale).find((m) => m.num === p.month).name;
     if (start.year === end.year && start.month === end.month) {
-      return `${sName.name} ${hebYearGematriaFull(start.year)}`;
+      return `${name(start)} ${hebYearGematriaFull(start.year)}`;
     }
-    return `${sName.name} \u2013 ${eName.name} ${hebYearGematriaFull(end.year)}`;
+    const from = start.year === end.year ? "" : ` ${hebYearGematriaFull(start.year)}`;
+    return `${name(start)}${from} \u2013 ${name(end)} ${hebYearGematriaFull(end.year)}`;
   }
-  shiftGregMonth(delta) {
-    const raw = this.greg.getMonth() + delta;
-    const ny = this.greg.getFullYear() + Math.floor(raw / 12);
-    const nm = (raw % 12 + 12) % 12;
-    this.greg = clampToMin(makeGreg(ny, nm, this.greg.getDate()));
-    this.heb = { ...gregToHebParts(this.greg) };
-    this.render();
+  hebGregSubtitle(first, last) {
+    const ms = gregMonthNames(this.opt.locale);
+    if (first.getFullYear() === last.getFullYear() && first.getMonth() === last.getMonth()) {
+      return `${ms[first.getMonth()]} ${first.getFullYear()}`;
+    }
+    const from = first.getFullYear() === last.getFullYear() ? "" : ` ${first.getFullYear()}`;
+    return `${ms[first.getMonth()]}${from} \u2013 ${ms[last.getMonth()]} ${last.getFullYear()}`;
   }
-  shiftGregYear(delta) {
-    this.greg = clampToMin(
-      makeGreg(this.greg.getFullYear() + delta, this.greg.getMonth(), this.greg.getDate())
-    );
-    this.heb = { ...gregToHebParts(this.greg) };
-    this.render();
+  // ----- Months / years grids -----
+  /** One cell of the months / years grid. Picks at the picker's own precision,
+   * otherwise opens the next, finer view. */
+  unitCell(text, date, unit, disabled) {
+    const isPick = this.opt.precision === unit;
+    const marked = isPick ? parseISO(this.selected) : this.greg;
+    const c = el("button", "hdp-mycell");
+    c.type = "button";
+    c.tabIndex = -1;
+    c.textContent = text;
+    if (date && marked && this.sameUnit(marked, date, unit)) c.classList.add("is-selected");
+    if (date && isPick) this.applyUnitRange(c, date, unit);
+    if (date && this.sameUnit(this.greg, date, unit)) c.classList.add("is-cursor");
+    if (!date || disabled) {
+      c.classList.add("is-disabled");
+      c.disabled = true;
+      return c;
+    }
+    c.onclick = (e) => {
+      e.stopPropagation();
+      this.moveTo(clampToMin(date));
+      if (isPick) this.commit();
+      else this.showGrid(unit === "year" ? "months" : null);
+    };
+    return c;
   }
-  /** Resolve the 20-year block start for the years grid (aligned to YEAR_BLOCK). */
-  gregBlockStart(selY) {
-    if (this.yearBlockStart === null) this.yearBlockStart = Math.floor(selY / YEAR_BLOCK) * YEAR_BLOCK;
-    return this.yearBlockStart;
+  /** Range mode at month / year precision: mark the endpoints and what's between. */
+  applyUnitRange(cell, date, unit) {
+    const [a, b] = [parseISO(this.opt.rangeStart), parseISO(this.opt.rangeEnd)];
+    if (!a) return;
+    if (this.sameUnit(a, date, unit) || b && this.sameUnit(b, date, unit)) cell.classList.add("is-selected");
+    else if (b && date > a && date < b) cell.classList.add("is-in-range");
   }
-  /** Page the visible 20-year block (and move the selection with it), never
-   * paging past the block that holds the Hebrew-epoch floor. */
-  pageGregYearBlock(dir) {
-    const minBlock = Math.floor(MIN_DATE.getFullYear() / YEAR_BLOCK) * YEAR_BLOCK;
-    const next = this.gregBlockStart(this.greg.getFullYear()) + dir * YEAR_BLOCK;
-    if (next < minBlock) return;
-    this.yearBlockStart = next;
-    this.shiftGregYear(dir * YEAR_BLOCK);
+  sameUnit(a, b, unit) {
+    if (this.opt.type === "gregorian") {
+      return a.getFullYear() === b.getFullYear() && (unit === "year" || a.getMonth() === b.getMonth());
+    }
+    const x = gregToHebParts(a);
+    const y = gregToHebParts(b);
+    return x.year === y.year && (unit === "year" || x.month === y.month);
   }
-  // ----- Hebrew -----
-  renderHeb() {
+  renderMonths() {
     const L = this.opt.labels;
-    let months = getMonthsForYear(this.heb.year);
-    if (months.length === 0) {
-      this.heb = { ...gregToHebParts(/* @__PURE__ */ new Date()) };
-      this.greg = /* @__PURE__ */ new Date();
-      months = getMonthsForYear(this.heb.year);
-    }
-    const curMonth = months.find((m) => m.num === this.heb.month) || months[0];
-    this.heb.month = curMonth.num;
-    const mBtn = pill(curMonth.name, L.pickMonth, () => {
-      this.gridView = "months";
-      this.render();
-    });
-    const yBtn = pill(hebYearGematria(this.heb.year), L.pickYear, () => {
-      this.gridView = "years";
-      this.yearBlockStart = null;
-      this.render();
-    });
-    if (this.gridView === "months") {
-      this.makeHeader(
-        [pill(hebYearGematria(this.heb.year), L.pickYear, () => {
-          this.gridView = "years";
-          this.yearBlockStart = null;
-          this.render();
-        })],
-        () => this.shiftHebYear(-1),
-        () => this.shiftHebYear(1),
-        `${L.prevYear} - ${hebYearGematria(this.heb.year - 1)} (PgUp)`,
-        `${L.nextYear} - ${hebYearGematria(this.heb.year + 1)} (PgDn)`
-      );
-      this.renderHebMonthsGrid();
-      return;
-    }
-    if (this.gridView === "years") {
-      const start = this.hebBlockStart(this.heb.year);
-      this.makeHeader(
-        [yearRangeLabelHeb(start)],
-        () => this.pageHebYearBlock(-1),
-        () => this.pageHebYearBlock(1),
-        "PgUp",
-        "PgDn"
-      );
-      this.renderHebYearsGrid(start);
-      return;
-    }
-    const prevInfo = this.neighborHebMonth(-1);
-    const nextInfo = this.neighborHebMonth(1);
+    const greg = this.opt.type === "gregorian";
+    const year = this.cursorYear();
+    const yearTip = (label, y) => greg ? label : `${label} - ${hebYearGematria(y)}`;
     this.makeHeader(
-      [mBtn, yBtn],
-      () => this.shiftHebMonth(-1),
-      () => this.shiftHebMonth(1),
-      `${L.prevMonth} - ${prevInfo.name} (PgUp)`,
-      `${L.nextMonth} - ${nextInfo.name} (PgDn)`,
-      {
-        onPrev: () => this.hebYearJump(-1),
-        onNext: () => this.hebYearJump(1),
-        prevTip: `${L.jumpPrevYear} - ${hebYearGematria(this.heb.year - 1)} (Shift+PgUp)`,
-        nextTip: `${L.jumpNextYear} - ${hebYearGematria(this.heb.year + 1)} (Shift+PgDn)`
-      }
+      [this.yearPill()],
+      () => this.browse(this.yearsAway(-1)),
+      () => this.browse(this.yearsAway(1)),
+      `${yearTip(L.prevYear, year - 1)} (PgUp)`,
+      `${yearTip(L.nextYear, year + 1)} (PgDn)`
     );
-    const sub = el("div", "hdp-sub");
-    sub.textContent = this.hebGregSubtitle(curMonth);
-    this.root.appendChild(sub);
-    this.weekdayRow();
-    const grid = el("div", "hdp-grid");
-    const firstGreg = hebToGreg(this.heb.year, this.heb.month, 1);
-    const firstWd = firstGreg ? firstGreg.getDay() : 0;
-    const base = firstGreg ? new Date(firstGreg.getFullYear(), firstGreg.getMonth(), firstGreg.getDate()) : /* @__PURE__ */ new Date();
-    const rows = Math.ceil((firstWd + curMonth.days) / 7);
-    const total = rows * 7;
-    const todayHeb = gregToHebParts(/* @__PURE__ */ new Date());
-    for (let i = 0; i < total; i++) {
-      const offset = i - firstWd;
-      const gr = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
-      const parts = gregToHebParts(gr);
-      const inMonth = parts.year === this.heb.year && parts.month === this.heb.month;
-      if (!inMonth && !this.opt.outsideDays) {
-        grid.appendChild(el("div", "hdp-cell is-blank"));
-        continue;
-      }
-      const iso = toISO(gr);
-      const cell = el("button", "hdp-cell");
-      cell.type = "button";
-      if (!inMonth) cell.classList.add("is-outside");
-      if (inMonth && this.opt.markSelected !== false && parts.day === this.heb.day) {
-        cell.classList.add("is-selected");
-      }
-      if (todayHeb.year === parts.year && todayHeb.month === parts.month && todayHeb.day === parts.day) {
-        cell.classList.add("is-today");
-      }
-      if (this.isDisabled(iso)) cell.classList.add("is-disabled");
-      cell.innerHTML = `<span class="hdp-gem">${hebDayGematria(parts.day)}</span><span class="hdp-num">${gr.getDate()}</span>`;
-      this.decorateDayCell(cell, gr);
-      this.wireDay(cell, iso);
-      cell.onclick = (e) => {
-        e.stopPropagation();
-        if (this.isDisabled(iso)) return;
-        this.activate(iso, () => {
-          this.heb = { ...parts };
-          this.greg = gr;
-          this.render();
-          this.commit();
-        });
-      };
-      grid.appendChild(cell);
-    }
-    this.root.appendChild(grid);
-    this.preview();
-  }
-  renderHebMonthsGrid() {
-    const months = getMonthsForYear(this.heb.year);
     const grid = el("div", "hdp-mygrid hdp-mygrid-m");
-    months.forEach((m) => {
-      const c = el("button", "hdp-mycell" + (m.num === this.heb.month ? " is-selected" : ""));
-      c.type = "button";
-      c.textContent = m.name;
-      c.onclick = (e) => {
-        e.stopPropagation();
-        this.heb.month = m.num;
-        if (this.heb.day > m.days) this.heb.day = m.days;
-        const gr = hebToGreg(this.heb.year, this.heb.month, this.heb.day);
-        if (gr) this.greg = gr;
-        if (this.opt.precision === "month") {
-          this.commit();
-        } else {
-          this.gridView = null;
-          this.render();
-        }
-      };
-      grid.appendChild(c);
+    const cells = greg ? gregMonthNames(this.opt.locale).map((n, i) => [n, makeGreg(year, i, this.greg.getDate())]) : getMonthsForYear(year, this.opt.locale).map((m) => [m.name, hebToGreg(year, m.num, this.heb.day)]);
+    cells.forEach(([name, date]) => {
+      grid.appendChild(this.unitCell(name, date, "month", this.isUnitDisabled(date, "month")));
     });
     this.root.appendChild(grid);
-    this.preview();
   }
-  renderHebYearsGrid(start) {
+  renderYears() {
+    const greg = this.opt.type === "gregorian";
+    const start = this.blockStart();
+    const text = (y) => greg ? String(y) : hebYearGematriaFull(Math.max(1, y));
+    const label = el("div", "hdp-title-text");
+    label.textContent = `${text(start)} \u2013 ${text(start + YEAR_BLOCK - 1)}`;
+    this.makeHeader(
+      [label],
+      () => this.pageYears(-1, (d) => this.browse(d)),
+      () => this.pageYears(1, (d) => this.browse(d)),
+      "PgUp",
+      "PgDn"
+    );
     const grid = el("div", "hdp-mygrid hdp-mygrid-y");
-    for (let y = start; y <= start + YEAR_BLOCK - 1; y++) {
-      const c = el("button", "hdp-mycell" + (y === this.heb.year ? " is-selected" : ""));
-      c.type = "button";
-      c.textContent = hebYearGematria(y);
-      if (y < 1) {
-        c.classList.add("is-disabled");
-        c.disabled = true;
-        grid.appendChild(c);
-        continue;
-      }
-      c.onclick = (e) => {
-        e.stopPropagation();
-        this.heb.year = y;
-        const ms = getMonthsForYear(y);
-        if (!ms.find((m) => m.num === this.heb.month)) this.heb.month = ms[0].num;
-        if (this.opt.precision === "year") {
-          const gr = hebToGreg(this.heb.year, ms[0].num, 1);
-          if (gr) this.greg = gr;
-          this.render();
-          this.commit();
-        } else {
-          this.gridView = "months";
-          this.yearBlockStart = null;
-          this.render();
-        }
-      };
-      grid.appendChild(c);
+    const limited = this.opt.precision === "year" || !!(this.opt.min || this.opt.max);
+    for (let y = start; y < start + YEAR_BLOCK; y++) {
+      const date = y < this.firstYear() ? null : this.yearsAway(y - this.cursorYear());
+      const disabled = !date || limited && this.isUnitDisabled(date, "year");
+      grid.appendChild(this.unitCell(this.yearText(y), date, "year", disabled));
     }
     this.root.appendChild(grid);
-    this.preview();
   }
-  hebBlockStart(selY) {
-    if (this.yearBlockStart === null) this.yearBlockStart = Math.floor(selY / YEAR_BLOCK) * YEAR_BLOCK;
-    return this.yearBlockStart;
+  /** Start year of the 20-year block the cursor is in (aligned to YEAR_BLOCK). */
+  blockStart() {
+    return Math.floor(this.cursorYear() / YEAR_BLOCK) * YEAR_BLOCK;
   }
-  pageHebYearBlock(dir) {
-    const next = this.hebBlockStart(this.heb.year) + dir * YEAR_BLOCK;
-    if (next < 0) return;
-    this.yearBlockStart = next;
-    this.shiftHebYear(dir * YEAR_BLOCK);
+  /** Page a whole 20-year block, never past the one holding the Hebrew epoch. */
+  pageYears(dir, move) {
+    if (this.blockStart() + dir * YEAR_BLOCK + YEAR_BLOCK - 1 < this.firstYear()) return;
+    move(this.yearsAway(dir * YEAR_BLOCK));
   }
-  neighborHebMonth(delta) {
-    let yr = this.heb.year;
-    let list = getMonthsForYear(yr);
-    let idx = list.findIndex((m) => m.num === this.heb.month);
-    if (idx < 0) idx = 0;
-    idx += delta;
-    if (idx < 0) {
-      if (yr - 1 < 1) {
-        idx = 0;
-      } else {
-        yr -= 1;
-        list = getMonthsForYear(yr);
-        idx = list.length - 1;
-      }
-    } else if (idx >= list.length) {
-      yr += 1;
-      list = getMonthsForYear(yr);
-      idx = 0;
-    }
-    return { year: yr, month: list[idx].num, name: list[idx].name };
-  }
-  hebGregSubtitle(curMonth) {
-    const gFirst = hebToGreg(this.heb.year, this.heb.month, 1);
-    const gLast = hebToGreg(this.heb.year, this.heb.month, curMonth.days);
-    if (!gFirst || !gLast) return "";
-    const ms = gregMonthNames();
-    if (gFirst.getFullYear() === gLast.getFullYear() && gFirst.getMonth() === gLast.getMonth()) {
-      return `${ms[gFirst.getMonth()]} ${gFirst.getFullYear()}`;
-    }
-    return `${ms[gFirst.getMonth()]} \u2013 ${ms[gLast.getMonth()]} ${gLast.getFullYear()}`;
-  }
-  shiftHebMonth(delta) {
-    const n = this.neighborHebMonth(delta);
-    this.heb.year = n.year;
-    this.heb.month = n.month;
-    const cur = getMonthsForYear(n.year).find((m) => m.num === n.month);
-    if (this.heb.day > cur.days) this.heb.day = cur.days;
-    this.render();
-  }
-  shiftHebYear(delta) {
-    this.heb.year = Math.max(1, this.heb.year + delta);
-    const ms = getMonthsForYear(this.heb.year);
-    if (!ms.find((m) => m.num === this.heb.month)) this.heb.month = ms[0].num;
-    this.render();
-  }
-  /** Day-view full-year jump (keeps the selected day, clamped to the month). */
-  hebYearJump(delta) {
-    this.heb.year = Math.max(1, this.heb.year + delta);
-    const ms = getMonthsForYear(this.heb.year);
-    const cur = ms.find((m) => m.num === this.heb.month) || ms[0];
-    this.heb.month = cur.num;
-    if (this.heb.day > cur.days) this.heb.day = cur.days;
-    const gr = hebToGreg(this.heb.year, this.heb.month, this.heb.day);
-    if (gr) this.greg = gr;
-    this.render();
+  /** The year of the Hebrew epoch — the picker's hard floor. */
+  firstYear() {
+    return this.opt.type === "gregorian" ? MIN_DATE.getFullYear() : 1;
   }
   // ===== Preview =====
-  preview() {
-    let node = this.root.querySelector(".hdp-preview");
-    if (!node) {
-      node = el("div", "hdp-preview");
-      this.root.appendChild(node);
+  /** The other calendar's equivalent of the selection, at the picker's precision:
+   * a full day, month + year, or just the year. */
+  renderPreview() {
+    const { precision, type, locale, labels } = this.opt;
+    const node = el("div", "hdp-preview");
+    let date = this.greg;
+    if (this.opt.markSelected !== false) {
+      date = parseISO(this.selected);
+      if (date && precision !== "day" && this.sameUnit(date, this.greg, precision)) date = this.greg;
     }
-    if (this.opt.type === "gregorian") {
-      let text;
-      if (this.opt.precision === "year") {
-        text = hebYearGematriaFull(gregToHebParts(this.greg).year);
-      } else if (this.opt.precision === "month") {
-        text = hebMonthYearLabel(this.greg);
+    let text = "\u2014";
+    if (date && type === "gregorian") {
+      if (precision === "year") text = hebYearGematriaFull(gregToHebParts(date).year);
+      else if (precision === "month") text = hebMonthYearLabel(date, locale);
+      else text = hebFullString(date, locale);
+    } else if (date) {
+      if (precision === "year") text = String(date.getFullYear());
+      else if (precision === "month") {
+        text = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(date);
       } else {
-        text = hebFullString(this.greg);
+        const spelled = { day: "numeric", month: "short", year: "numeric" };
+        text = date.toLocaleDateString(locale, /^(he|iw)\b/i.test(locale) ? void 0 : spelled);
       }
-      node.textContent = `${this.opt.labels.hebrewPreview}: ${text}`;
-    } else {
-      const g = hebToGreg(this.heb.year, this.heb.month, this.heb.day);
-      let text = "\u2014";
-      if (g) {
-        if (this.opt.precision === "year") {
-          text = String(g.getFullYear());
-        } else if (this.opt.precision === "month") {
-          text = new Intl.DateTimeFormat(this.opt.locale, { month: "long", year: "numeric" }).format(g);
-        } else {
-          text = g.toLocaleDateString(this.opt.locale);
-        }
-      }
-      node.textContent = `${this.opt.labels.gregorianPreview}: ${text}`;
     }
+    node.textContent = `${type === "gregorian" ? labels.hebrewPreview : labels.gregorianPreview}: ${text}`;
+    this.root.appendChild(node);
   }
-  keyMonths(e) {
-    if (e.key === "PageUp" || e.key === "PageDown") {
-      const dir = e.key === "PageUp" ? -1 : 1;
-      if (this.opt.type === "gregorian") this.shiftGregYear(dir);
-      else this.shiftHebYear(dir);
-      return;
+  /** What a navigation key does in the current view, or null for other keys. */
+  keyTarget(e) {
+    const next = this.isRTL() ? "ArrowLeft" : "ArrowRight";
+    const prev = this.isRTL() ? "ArrowRight" : "ArrowLeft";
+    const page = e.key === "PageUp" ? -1 : 1;
+    const to = (d) => () => this.step(d);
+    if (this.gridView === "years") {
+      const start = this.blockStart();
+      const move = (n) => to(this.yearsAway(n));
+      switch (e.key) {
+        case prev:
+          return move(-1);
+        case next:
+          return move(1);
+        case "ArrowUp":
+          return move(-4);
+        // 4 columns
+        case "ArrowDown":
+          return move(4);
+        case "Home":
+          return move(start - this.cursorYear());
+        case "End":
+          return move(start + YEAR_BLOCK - 1 - this.cursorYear());
+        case "PageUp":
+        case "PageDown":
+          return () => this.pageYears(page, (d) => this.step(d));
+      }
+      return null;
     }
-    if (this.opt.type === "gregorian") {
-      let mi = this.greg.getMonth();
-      if (e.key === "ArrowRight") mi -= 1;
-      else if (e.key === "ArrowLeft") mi += 1;
-      else if (e.key === "ArrowUp") mi -= 3;
-      else if (e.key === "ArrowDown") mi += 3;
-      else if (e.key === "Home") mi = 0;
-      else if (e.key === "End") mi = 11;
-      let yy = this.greg.getFullYear();
-      while (mi < 0) {
-        mi += 12;
-        yy -= 1;
+    if (this.gridView === "months") {
+      const count = this.opt.type === "gregorian" ? 12 : getMonthsForYear(this.heb.year).length;
+      const index = this.opt.type === "gregorian" ? this.greg.getMonth() : getMonthsForYear(this.heb.year).findIndex((m) => m.num === this.heb.month);
+      switch (e.key) {
+        case prev:
+          return to(this.monthsAway(-1));
+        case next:
+          return to(this.monthsAway(1));
+        case "ArrowUp":
+          return to(this.monthsAway(-3));
+        // 3 columns
+        case "ArrowDown":
+          return to(this.monthsAway(3));
+        case "Home":
+          return to(this.monthsAway(-index));
+        case "End":
+          return to(this.monthsAway(count - 1 - index));
+        case "PageUp":
+        case "PageDown":
+          return to(this.yearsAway(page));
       }
-      while (mi > 11) {
-        mi -= 12;
-        yy += 1;
-      }
-      this.greg = clampToMin(makeGreg(yy, mi, this.greg.getDate()));
-      this.heb = { ...gregToHebParts(this.greg) };
-    } else {
-      const months = getMonthsForYear(this.heb.year);
-      let idx = months.findIndex((m) => m.num === this.heb.month);
-      if (idx < 0) idx = 0;
-      if (e.key === "ArrowRight") idx -= 1;
-      else if (e.key === "ArrowLeft") idx += 1;
-      else if (e.key === "ArrowUp") idx -= 3;
-      else if (e.key === "ArrowDown") idx += 3;
-      else if (e.key === "Home") idx = 0;
-      else if (e.key === "End") idx = months.length - 1;
-      let yy = this.heb.year;
-      let list = months;
-      while (idx < 0) {
-        if (yy - 1 < 1) {
-          idx = 0;
-          break;
-        }
-        yy -= 1;
-        list = getMonthsForYear(yy);
-        idx += list.length;
-      }
-      while (idx >= list.length) {
-        idx -= list.length;
-        yy += 1;
-        list = getMonthsForYear(yy);
-      }
-      this.heb.year = yy;
-      this.heb.month = list[idx].num;
+      return null;
     }
-    this.render();
-    this.changed();
+    const days = (n) => {
+      const d = new Date(this.greg);
+      d.setDate(d.getDate() + n);
+      return to(d);
+    };
+    switch (e.key) {
+      case prev:
+        return days(-1);
+      case next:
+        return days(1);
+      case "ArrowUp":
+        return days(-7);
+      case "ArrowDown":
+        return days(7);
+      case "Home":
+        return to(parseISO(this.span(this.greg, "month")[0]));
+      case "End":
+        return to(parseISO(this.span(this.greg, "month")[1]));
+      case "PageUp":
+      case "PageDown":
+        return to(e.shiftKey ? this.yearsAway(page) : this.monthsAway(page));
+    }
+    return null;
   }
-  keyYears(e) {
-    const greg = this.opt.type === "gregorian";
-    const sel2 = greg ? this.greg.getFullYear() : this.heb.year;
-    const start = greg ? this.gregBlockStart(sel2) : this.hebBlockStart(sel2);
-    const minBlock = greg ? Math.floor(MIN_DATE.getFullYear() / YEAR_BLOCK) * YEAR_BLOCK : 0;
-    if (e.key === "PageUp" || e.key === "PageDown") {
-      const dir = e.key === "PageUp" ? -1 : 1;
-      const next = start + dir * YEAR_BLOCK;
-      if (next < minBlock) return;
-      this.yearBlockStart = next;
-      if (greg) this.shiftGregYear(dir * YEAR_BLOCK);
-      else this.shiftHebYear(dir * YEAR_BLOCK);
-      this.changed();
-      return;
-    }
-    let dy = 0;
-    if (e.key === "ArrowRight") dy = -1;
-    else if (e.key === "ArrowLeft") dy = 1;
-    else if (e.key === "ArrowUp") dy = -4;
-    else if (e.key === "ArrowDown") dy = 4;
-    else if (e.key === "Home") dy = start - sel2;
-    else if (e.key === "End") dy = start + YEAR_BLOCK - 1 - sel2;
-    const newSel = sel2 + dy;
-    let bs = start;
-    while (newSel < bs) bs -= YEAR_BLOCK;
-    while (newSel > bs + YEAR_BLOCK - 1) bs += YEAR_BLOCK;
-    this.yearBlockStart = Math.max(minBlock, bs);
-    if (greg) this.shiftGregYear(dy);
-    else this.shiftHebYear(dy);
-    this.changed();
+  isRTL() {
+    var _a;
+    const dir = (_a = this.root.closest("[dir]")) == null ? void 0 : _a.dir;
+    return (dir || getComputedStyle(this.root).direction) !== "ltr";
   }
 };
+function unitSpan(d, unit, type) {
+  if (type === "gregorian") {
+    const y = d.getFullYear();
+    if (unit === "year") return [makeISO(y, 1, 1), makeISO(y, 12, 31)];
+    const m = d.getMonth();
+    return [makeISO(y, m + 1, 1), toISO(makeGreg(y, m, 31))];
+  }
+  const p = gregToHebParts(d);
+  const months = getMonthsForYear(p.year);
+  const from = unit === "year" ? months[0] : months.find((m) => m.num === p.month);
+  const to = unit === "year" ? months[months.length - 1] : from;
+  return [toISO(from.firstGreg), toISO(hebToGreg(p.year, to.num, to.days))];
+}
+function isPickable(iso, opt) {
+  const d = parseISO(iso);
+  if (!d) return false;
+  const [first, last] = opt.precision === "day" ? [iso, iso] : unitSpan(d, opt.precision, opt.type);
+  return !isOutOfRange(first, last, opt.min, opt.max) && !isBlocked(first, last, opt);
+}
+function snapToPrecision(iso, precision, type) {
+  const d = parseISO(iso);
+  return !d || precision === "day" ? iso : unitSpan(d, precision, type)[0];
+}
+function neighborHebMonth(at, dir) {
+  const list = getMonthsForYear(at.year);
+  const idx = list.findIndex((m) => m.num === at.month) + dir;
+  if (idx >= list.length) return { year: at.year + 1, month: getMonthsForYear(at.year + 1)[0].num };
+  if (idx >= 0) return { year: at.year, month: list[idx].num };
+  if (at.year <= 1) return at;
+  const prev = getMonthsForYear(at.year - 1);
+  return { year: at.year - 1, month: prev[prev.length - 1].num };
+}
 var tipEl = null;
-function ensureTip() {
+function ensureTip(cell) {
+  var _a;
   if (!tipEl) {
     tipEl = document.createElement("div");
     tipEl.className = "hdp-tip";
     tipEl.setAttribute("role", "tooltip");
-    document.body.appendChild(tipEl);
   }
+  const host = (_a = cell.closest("[popover], dialog")) != null ? _a : document.body;
+  if (tipEl.parentElement !== host) host.appendChild(tipEl);
+  tipEl.style.setProperty("--hdp-z-index", getComputedStyle(cell).getPropertyValue("--hdp-z-index"));
   return tipEl;
 }
 function hideTip() {
@@ -1512,7 +1382,7 @@ function removeTip() {
 }
 function attachTip(cell, events) {
   const show = () => {
-    const tip = ensureTip();
+    const tip = ensureTip(cell);
     tip.innerHTML = "";
     events.forEach((e) => {
       const row = document.createElement("div");
@@ -1550,27 +1420,6 @@ function el(tag, className) {
   if (className) e.className = className;
   return e;
 }
-function pill(text, tip, onClick) {
-  const b = el("button", "hdp-pill");
-  b.type = "button";
-  b.textContent = text;
-  b.title = tip;
-  b.onclick = (e) => {
-    e.stopPropagation();
-    onClick();
-  };
-  return b;
-}
-function yearRangeLabel(start) {
-  const span = el("div", "hdp-title-text");
-  span.textContent = `${start} \u2013 ${start + YEAR_BLOCK - 1}`;
-  return span;
-}
-function yearRangeLabelHeb(start) {
-  const span = el("div", "hdp-title-text");
-  span.textContent = `${hebYearGematriaFull(Math.max(1, start))} \u2013 ${hebYearGematriaFull(start + YEAR_BLOCK - 1)}`;
-  return span;
-}
 function isLeapGreg(y) {
   return y % 4 === 0 && y % 100 !== 0 || y % 400 === 0;
 }
@@ -1579,9 +1428,6 @@ function makeGreg(y, m, day) {
   const d = new Date(2e3, m, Math.min(day, lengths[m]));
   d.setFullYear(y);
   return d;
-}
-function sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
 // src/core/time-clock.ts
@@ -1810,193 +1656,374 @@ function buildClockTime(p) {
   return wrap;
 }
 
+// src/core/value.ts
+function isoOf(v, time) {
+  if (!(v instanceof Date)) return v || "";
+  if (isNaN(v.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return toISO(v) + (time ? `T${p(v.getHours())}:${p(v.getMinutes())}:${p(v.getSeconds())}` : "");
+}
+function toISOValue(value, time) {
+  if (!value) return null;
+  if (typeof value === "string" || value instanceof Date) return isoOf(value, time) || null;
+  const range2 = { start: isoOf(value.start, time), end: isoOf(value.end, time) };
+  return range2.start || range2.end ? range2 : null;
+}
+function resultValue(r) {
+  if ("iso" in r) return r.iso || null;
+  return r.start || r.end ? { start: r.start, end: r.end } : null;
+}
+
 // src/core/picker.ts
+var same = (a, b) => !!a && a.join() === b.join();
+function toRGB(color) {
+  const probe = document.createElement("span");
+  probe.style.color = color;
+  document.body.appendChild(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+  if (/^rgba?\(/.test(computed)) return (computed.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  if (!ctx || !computed) return null;
+  ctx.fillStyle = computed;
+  ctx.fillRect(0, 0, 1, 1);
+  return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+}
 function onPrimaryColor(color) {
   try {
-    if (typeof document === "undefined") return "#ffffff";
-    const probe = document.createElement("span");
-    probe.style.color = color;
-    document.body.appendChild(probe);
-    const rgb = getComputedStyle(probe).color;
-    probe.remove();
-    const m = rgb.match(/\d+(\.\d+)?/g);
-    if (!m || m.length < 3) return "#ffffff";
-    const [r, g, b] = m.map(Number);
-    const yiq = (r * 299 + g * 587 + b * 114) / 1e3;
+    const rgb = toRGB(color);
+    if (!rgb || rgb.length < 3) return "#ffffff";
+    const yiq = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1e3;
     return yiq >= 150 ? "#111827" : "#ffffff";
   } catch {
     return "#ffffff";
   }
 }
+var openOn = /* @__PURE__ */ new WeakMap();
+var returningFocusTo = null;
+var popupCount = 0;
+var TAB_STOPS = "button, input, select, [tabindex]";
+var MIN_POPUP_H = 300;
+var GAP = 6;
+var EDGE = 8;
 var DatePicker = class {
   constructor(options = {}) {
+    /** What the app knows the value to be: the last one it gave or was told of. */
+    this.known = ["", "", "", ""];
+    /** The last value this picker reported, until the app sets another. */
+    this.reported = null;
     this.views = [];
-    this.startTime = "00:00";
-    this.endTime = "00:00";
+    this.startISO = "";
+    this.endISO = "";
+    this.startTime = "";
+    this.endTime = "";
+    /** The element the picker belongs to: the inline container or the popup anchor. */
+    this.host = null;
+    this.isOpen = false;
     this.previewClearTimer = null;
     this.detachers = [];
+    this.stopLangWatch = null;
+    /** Rebuild the time controls from the current value. */
+    this.timeRefreshers = [];
     /** Which range column the user last interacted with ('start' = leading, 'end' = trailing). */
     this.lastFocusedCol = "start";
     /** The quick-range presets sidebar (range mode, `presets` option). */
     this.presetsEl = null;
+    this.presetsKey = "";
+    this.okButton = null;
+    this.todayButton = null;
     /** Popup: whether the panel sits above the anchor (decided once at open, then
      * reused while repositioning so the side never jitters mid-scroll). */
     this.placeAbove = false;
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B;
+    /** Popup: how far the panel is pushed over the anchor when neither side has room. */
+    this.overlap = 0;
+    this.focusBack = null;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B, _C, _D, _E, _F;
     const g = getGlobalConfig();
-    const lang = (_a = options.lang) != null ? _a : g.lang;
-    this.lang = lang;
-    const isEn = lang === "en";
-    const baseLabels = isEn ? DEFAULT_LABELS_EN : g.labels;
-    const seconds = (_b = options.seconds) != null ? _b : g.seconds;
+    this.own = { ...options };
+    this.langOption = (_a = options.lang) != null ? _a : g.lang;
+    this.lang = resolveLang(this.langOption);
     this.opt = {
-      calendar: (_c = options.calendar) != null ? _c : g.calendar,
-      mode: (_d = options.mode) != null ? _d : "single",
-      precision: (_e = options.precision) != null ? _e : "day",
-      inline: (_f = options.inline) != null ? _f : false,
-      min: (_g = options.min) != null ? _g : null,
-      max: (_h = options.max) != null ? _h : null,
-      highlightShabbat: (_i = options.highlightShabbat) != null ? _i : g.highlightShabbat,
-      highlightHolidays: (_j = options.highlightHolidays) != null ? _j : g.highlightHolidays,
-      showParasha: (_k = options.showParasha) != null ? _k : g.showParasha,
-      showTooltips: (_l = options.showTooltips) != null ? _l : g.showTooltips,
-      outsideDays: (_m = options.outsideDays) != null ? _m : g.outsideDays,
-      diaspora: (_n = options.diaspora) != null ? _n : g.diaspora,
-      time: (_o = options.time) != null ? _o : g.time,
-      seconds,
-      timeFormat: (_p = options.timeFormat) != null ? _p : g.timeFormat,
-      timeStyle: (_q = options.timeStyle) != null ? _q : g.timeStyle,
-      rounded: (_r = options.rounded) != null ? _r : g.rounded,
-      headerBorder: (_s = options.headerBorder) != null ? _s : g.headerBorder,
-      primaryColor: (_t = options.primaryColor) != null ? _t : g.primaryColor,
-      theme: (_u = options.theme) != null ? _u : "light",
-      size: (_v = options.size) != null ? _v : g.size,
-      compact: (_w = options.compact) != null ? _w : g.compact,
-      closeOnSelect: (_x = options.closeOnSelect) != null ? _x : g.closeOnSelect,
-      presets: (_y = options.presets) != null ? _y : false,
-      keepAnchorVisible: (_z = options.keepAnchorVisible) != null ? _z : false,
-      autoFocus: (_A = options.autoFocus) != null ? _A : true,
-      labels: { ...baseLabels, ...options.labels || {} },
-      locale: isEn ? "en-US" : g.locale,
+      calendar: (_b = options.calendar) != null ? _b : g.calendar,
+      mode: (_c = options.mode) != null ? _c : "single",
+      precision: (_d = options.precision) != null ? _d : "day",
+      inline: (_e = options.inline) != null ? _e : false,
+      min: (_f = options.min) != null ? _f : null,
+      max: (_g = options.max) != null ? _g : null,
+      disabled: (_h = options.disabled) != null ? _h : false,
+      readonly: (_i = options.readonly) != null ? _i : false,
+      highlightShabbat: (_j = options.highlightShabbat) != null ? _j : g.highlightShabbat,
+      highlightHolidays: (_k = options.highlightHolidays) != null ? _k : g.highlightHolidays,
+      showParasha: (_l = options.showParasha) != null ? _l : g.showParasha,
+      showTooltips: (_m = options.showTooltips) != null ? _m : g.showTooltips,
+      outsideDays: (_n = options.outsideDays) != null ? _n : g.outsideDays,
+      diaspora: (_o = options.diaspora) != null ? _o : g.diaspora,
+      time: (_p = options.time) != null ? _p : g.time,
+      seconds: (_q = options.seconds) != null ? _q : g.seconds,
+      timeFormat: (_r = options.timeFormat) != null ? _r : g.timeFormat,
+      timeStyle: (_s = options.timeStyle) != null ? _s : g.timeStyle,
+      rounded: (_t = options.rounded) != null ? _t : g.rounded,
+      headerBorder: (_u = options.headerBorder) != null ? _u : g.headerBorder,
+      primaryColor: (_v = options.primaryColor) != null ? _v : g.primaryColor,
+      theme: (_w = options.theme) != null ? _w : "light",
+      size: (_x = options.size) != null ? _x : g.size,
+      compact: (_y = options.compact) != null ? _y : g.compact,
+      closeOnSelect: (_z = options.closeOnSelect) != null ? _z : g.closeOnSelect,
+      presets: (_A = options.presets) != null ? _A : false,
+      rangeBehavior: (_B = options.rangeBehavior) != null ? _B : g.rangeBehavior,
+      emitPartial: (_C = options.emitPartial) != null ? _C : g.emitPartial,
+      singleDayRange: (_D = options.singleDayRange) != null ? _D : g.singleDayRange,
+      keepAnchorVisible: (_E = options.keepAnchorVisible) != null ? _E : false,
+      autoFocus: (_F = options.autoFocus) != null ? _F : true,
+      labels: resolveLabels(this.lang, options.labels),
+      locale: resolveLocale(this.lang, options.locale),
       onSelect: options.onSelect,
+      onRangeStart: options.onRangeStart,
+      onClear: options.onClear,
+      onOpen: options.onOpen,
       onClose: options.onClose
     };
     this.type = this.opt.calendar;
-    this.originalValue = (_B = options.value) != null ? _B : null;
-    const v = options.value;
-    const pad22 = (n) => String(n).padStart(2, "0");
-    const defTime = seconds ? "00:00:00" : "00:00";
-    const split = (iso) => {
-      if (iso && iso.includes("T")) {
-        const [d, t] = iso.split("T");
-        const parts = (t || "").split(":").map((x) => parseInt(x, 10));
-        const h = pad22(parts[0] || 0), m = pad22(parts[1] || 0), s = pad22(parts[2] || 0);
-        return [d, seconds ? `${h}:${m}:${s}` : `${h}:${m}`];
-      }
-      return [iso || "", defTime];
-    };
-    if (v && typeof v === "object") {
-      [this.startISO, this.startTime] = split(v.start || "");
-      [this.endISO, this.endTime] = split(v.end || "");
-    } else {
-      [this.startISO, this.startTime] = split(v || "");
-      this.endISO = "";
-    }
+    this.datesKey = JSON.stringify(options.disabledDates);
+    this.shownRule = options.isDateDisabled;
+    this.known = this.parseValue(options.value);
+    this.load(this.known);
+  }
+  // ===== Value state =====
+  /** A value as endpoints + times. */
+  parseValue(given) {
+    const value = toISOValue(given, this.opt.time);
+    const [start, end] = value && typeof value === "object" ? [value.start, value.end] : [value, ""];
+    const time = (t) => (t || "00:00:00").slice(0, this.opt.seconds ? 8 : 5);
+    const a = splitDateTime(start);
+    const b = splitDateTime(end);
+    return [a.date, time(a.time), b.date, time(b.time)];
+  }
+  load([startISO, startTime, endISO, endTime]) {
+    Object.assign(this, { startISO, startTime, endISO, endTime });
+  }
+  snapshot() {
+    return [this.startISO, this.startTime, this.endISO, this.endTime];
+  }
+  /** Range mode: one end is picked, the other isn't yet. */
+  get isHalf() {
+    return this.opt.mode === "range" && !this.startISO !== !this.endISO;
   }
   // ===== Mounting =====
   /** Render inline into a container element. Returns this. */
   mount(container) {
     this.opt.inline = true;
+    this.host = container;
+    this.applyLang();
     this.buildPanel();
     container.appendChild(this.panel);
-    this.applyContrast();
+    this.refreshContrast();
+    this.watchLang();
     return this;
   }
   /**
-   * Set --hdp-on-primary (black/white) from the RESOLVED --hdp-primary, whether
+   * Set --hdp-on-primary (dark/white) from the RESOLVED --hdp-primary, whether
    * it came from the primaryColor option or a stylesheet/theme (e.g. Filament).
-   * Runs once the panel is in the DOM so the CSS variable is resolvable.
+   * Runs once the panel is in the DOM so the CSS variable is resolvable. Call it
+   * after the page's own theme changed the accent color of an inline picker.
    */
-  applyContrast() {
+  refreshContrast() {
     if (typeof getComputedStyle === "undefined" || !this.panel) return;
     const primary = getComputedStyle(this.panel).getPropertyValue("--hdp-primary").trim();
     if (primary) this.panel.style.setProperty("--hdp-on-primary", onPrimaryColor(primary));
   }
+  /** Whether the popup is currently open. */
+  get opened() {
+    return this.isOpen;
+  }
+  /** `id` of the panel ('' before it is built). */
+  get panelId() {
+    var _a, _b;
+    return (_b = (_a = this.panel) == null ? void 0 : _a.id) != null ? _b : "";
+  }
   /** Open as a popup anchored to `anchor`. Returns this. */
   open(anchor) {
+    var _a, _b, _c, _d;
+    if (this.opt.disabled || this.opt.readonly || anchor === returningFocusTo) return this;
     this.close();
+    (_a = openOn.get(anchor)) == null ? void 0 : _a.close();
     this.opt.inline = false;
+    this.host = anchor;
+    this.applyLang();
     this.buildPanel();
-    document.body.appendChild(this.panel);
-    this.applyContrast();
-    this.position(anchor, true);
-    const reposition = () => this.position(anchor);
-    window.addEventListener("scroll", reposition, true);
-    window.addEventListener("resize", reposition);
-    this.detachers.push(() => {
-      window.removeEventListener("scroll", reposition, true);
-      window.removeEventListener("resize", reposition);
-    });
+    const opener = document.activeElement;
+    this.attachPopup(anchor);
+    this.isOpen = true;
+    openOn.set(anchor, this);
+    this.refreshContrast();
+    this.place("side");
+    this.watchLang();
+    const listen = (target, type, fn, capture = false) => {
+      target.addEventListener(type, fn, capture);
+      this.detachers.push(() => target.removeEventListener(type, fn, capture));
+    };
+    listen(window, "scroll", () => this.place("follow"), true);
+    listen(window, "resize", () => this.place("side"));
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => this.place("size"));
+      ro.observe(this.panel);
+      this.detachers.push(() => ro.disconnect());
+    }
+    const openedAt = performance.now();
     const outside = (e) => {
-      const t = e.target;
-      if (!this.panel.contains(t) && t !== anchor && !anchor.contains(t)) this.close();
+      const path = e.composedPath();
+      if (e.timeStamp < openedAt || path.includes(this.panel) || path.includes(anchor)) return;
+      this.close("outside");
     };
-    const esc = (e) => {
-      if (e.key === "Escape") this.close();
+    listen(document, "mousedown", outside, true);
+    let watching = false;
+    const watchFocus = () => {
+      if (!watching) listen(document, "focusin", outside, true);
+      watching = true;
     };
-    setTimeout(() => {
-      document.addEventListener("mousedown", outside, true);
-      document.addEventListener("keydown", esc);
-    }, 0);
-    this.detachers.push(() => {
-      document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", esc);
-    });
-    if (this.opt.autoFocus && this.views[0]) this.views[0].focus();
+    const timer = setTimeout(watchFocus, 0);
+    this.detachers.push(() => clearTimeout(timer));
+    listen(document, "keydown", (e) => {
+      watchFocus();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close("escape");
+      } else if (e.key === "Tab" && this.leavesPanel(e)) {
+        this.close("tab");
+      }
+    }, true);
+    this.focusBack = opener && anchor.contains(opener) ? opener : anchor.matches(TAB_STOPS) ? anchor : (_b = anchor.querySelector("input")) != null ? _b : anchor.querySelector(TAB_STOPS);
+    if (this.opt.autoFocus) this.focus();
+    (_d = (_c = this.opt).onOpen) == null ? void 0 : _d.call(_c);
     return this;
   }
-  /** Close a popup / tear down. */
-  close() {
-    if (this.previewClearTimer !== null) {
-      clearTimeout(this.previewClearTimer);
-      this.previewClearTimer = null;
+  /** Move keyboard focus into the calendar grid. */
+  focus() {
+    var _a;
+    (_a = this.views[0]) == null ? void 0 : _a.focus();
+  }
+  /** Move focus into the calendar grid and act on `key` there. */
+  pressKey(key, shiftKey = false) {
+    var _a;
+    (_a = this.views[0]) == null ? void 0 : _a.pressKey(key, shiftKey);
+  }
+  /** Add the panel to the page. Around a modal dialog, <body> is inert (or behind
+   * a focus trap), so the panel goes INSIDE the dialog — as a popover, which
+   * keeps the dialog's own overflow / transforms from clipping it. */
+  attachPopup(anchor) {
+    var _a;
+    const popover = typeof this.panel.showPopover === "function";
+    const modal = anchor.closest(popover ? 'dialog[open], [aria-modal="true"]' : "dialog[open]");
+    const given = this.own.appendTo;
+    const place = typeof given === "string" ? document.querySelector(given) : given;
+    const parent = (_a = place != null ? place : modal) != null ? _a : document.body;
+    this.applyZIndex();
+    parent.appendChild(this.panel);
+    if (parent !== document.body && popover && (modal || this.zIndex === null)) {
+      this.panel.setAttribute("popover", "manual");
+      this.panel.showPopover();
     }
-    this.detachers.forEach((d) => d());
-    this.detachers = [];
-    this.views.forEach((v) => v.destroy());
-    this.views = [];
-    removeTip();
-    if (this.panel && this.panel.parentElement && !this.opt.inline) {
-      this.panel.remove();
+  }
+  get zIndex() {
+    var _a;
+    return (_a = this.own.zIndex) != null ? _a : getGlobalConfig().zIndex;
+  }
+  applyZIndex() {
+    this.panel.style.setProperty("--hdp-z-index", this.zIndex === null ? "" : String(this.zIndex));
+  }
+  /** Whether this Tab press moves past the panel's first / last control. */
+  leavesPanel(e) {
+    const active = document.activeElement;
+    if (!this.panel.contains(active)) return false;
+    const stops = [...this.panel.querySelectorAll(TAB_STOPS)].filter(
+      (el2) => el2.tabIndex >= 0 && !el2.disabled && el2.getClientRects().length > 0
+    );
+    return active === (e.shiftKey ? stops[0] : stops[stops.length - 1]);
+  }
+  /** Close the popup (a no-op when it isn't open). */
+  close(reason = "api") {
+    if (!this.isOpen) return;
+    const { singleDayRange, disabled, readonly } = this.opt;
+    if (singleDayRange && reason !== "escape" && !disabled && !readonly) {
+      this.completeRange();
+      if (!this.isOpen) return;
     }
-    if (this.opt.onClose) this.opt.onClose();
+    this.load(this.known);
+    const hadFocus = this.panel.contains(document.activeElement);
+    this.teardown();
+    this.panel.remove();
+    if (hadFocus && reason !== "outside" && reason !== "api") this.returnFocus();
+    if (this.opt.onClose) this.opt.onClose(reason);
+  }
+  returnFocus() {
+    const el2 = this.focusBack;
+    if (!el2 || !el2.isConnected) return;
+    const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    if (touch && el2.tagName === "INPUT" && el2.inputMode !== "none") return;
+    returningFocusTo = this.host;
+    el2.focus({ preventScroll: true });
+    returningFocusTo = null;
   }
   /** Remove everything (inline or popup). */
   destroy() {
+    this.teardown();
+    if (this.panel) this.panel.remove();
+  }
+  teardown() {
+    var _a;
+    this.isOpen = false;
+    if (this.host && openOn.get(this.host) === this) openOn.delete(this.host);
     if (this.previewClearTimer !== null) {
       clearTimeout(this.previewClearTimer);
       this.previewClearTimer = null;
     }
     this.detachers.forEach((d) => d());
     this.detachers = [];
+    (_a = this.stopLangWatch) == null ? void 0 : _a.call(this);
+    this.stopLangWatch = null;
     this.views.forEach((v) => v.destroy());
     this.views = [];
+    this.timeRefreshers = [];
     removeTip();
-    if (this.panel) this.panel.remove();
   }
-  /** Switch the UI language at runtime ('he' ⇄ 'en'); flips RTL/LTR and labels. */
-  setLang(lang) {
-    if (lang === this.lang) return;
+  // ===== Language & theme =====
+  /** Re-resolve language-dependent options. Returns whether the language changed. */
+  applyLang() {
+    const lang = resolveLang(this.langOption, this.host);
+    if (lang === this.lang) return false;
     this.lang = lang;
-    const isEn = lang === "en";
-    const g = getGlobalConfig();
-    this.opt.labels = isEn ? { ...DEFAULT_LABELS_EN } : { ...g.labels };
-    this.opt.locale = isEn ? "en-US" : g.locale;
-    if (this.panel) {
-      this.panel.dir = isEn ? "ltr" : "rtl";
-      this.panel.classList.toggle("hdp-ltr", isEn);
-      this.renderPanel();
+    this.opt.labels = resolveLabels(lang, this.own.labels);
+    this.opt.locale = resolveLocale(lang, this.own.locale);
+    return true;
+  }
+  watchLang() {
+    if (this.langOption !== "auto" || this.stopLangWatch || !this.host) return;
+    this.stopLangWatch = watchPageLang(() => this.syncLang());
+  }
+  syncLang() {
+    if (!this.applyLang() || !this.panel) return;
+    this.applyDir();
+    this.renderPanel();
+  }
+  applyDir() {
+    const ltr = this.lang === "en";
+    this.panel.dir = ltr ? "ltr" : "rtl";
+    this.panel.classList.toggle("hdp-ltr", ltr);
+  }
+  /** Switch the UI language at runtime ('he' | 'en' | 'auto'); flips RTL/LTR and
+   * labels. Labels given to this picker are kept. */
+  setLang(lang) {
+    var _a;
+    this.langOption = lang;
+    if (lang !== "auto") {
+      (_a = this.stopLangWatch) == null ? void 0 : _a.call(this);
+      this.stopLangWatch = null;
     }
+    this.syncLang();
+    this.watchLang();
   }
   /** Switch the color theme at runtime ('light' | 'dark' | 'auto'). */
   setTheme(theme) {
@@ -2005,7 +2032,50 @@ var DatePicker = class {
     if (this.panel) {
       this.panel.classList.toggle("hdp-dark", theme === "dark");
       this.panel.classList.toggle("hdp-theme-auto", theme === "auto");
+      this.refreshContrast();
     }
+  }
+  /** Enable / disable the picker at runtime. Disabling closes an open popup. */
+  setDisabled(disabled) {
+    this.opt.disabled = disabled;
+    if (disabled) this.close();
+    if (this.panel) this.applyDisabled();
+  }
+  applyDisabled() {
+    this.panel.classList.toggle("hdp-disabled", this.opt.disabled);
+    this.panel.toggleAttribute("inert", this.opt.disabled);
+  }
+  /** Make the picker read-only (or not) at runtime. Closes an open popup. */
+  setReadonly(readonly) {
+    if (readonly === this.opt.readonly) return;
+    this.opt.readonly = readonly;
+    if (readonly) this.close();
+    if (!this.panel) return;
+    this.panel.classList.toggle("hdp-readonly", readonly);
+    this.renderPanel();
+  }
+  /**
+   * Change some options in place: `presets`, `disabledDates`, `isDateDisabled`,
+   * `appendTo`, `zIndex`, `disabled` and `readonly`. An open popup stays open, on
+   * the month it shows.
+   */
+  update(options) {
+    var _a;
+    if ("disabled" in options && !!options.disabled !== this.opt.disabled) this.setDisabled(!!options.disabled);
+    if ("readonly" in options) this.setReadonly(!!options.readonly);
+    Object.assign(this.own, options);
+    this.opt.presets = (_a = this.own.presets) != null ? _a : false;
+    if (!this.panel) return;
+    if (!this.opt.inline) this.applyZIndex();
+    const { disabledDates, isDateDisabled } = this.own;
+    const datesKey = JSON.stringify(disabledDates);
+    if (datesKey !== this.datesKey || isDateDisabled !== this.shownRule) {
+      this.datesKey = datesKey;
+      this.shownRule = isDateDisabled;
+      this.views.forEach((v) => v.update({ disabledDates, isDateDisabled }));
+    }
+    this.refreshPresets();
+    this.refreshActions();
   }
   getValue() {
     return this.result();
@@ -2013,47 +2083,61 @@ var DatePicker = class {
   /**
    * Programmatically set the picker's value while it stays open, WITHOUT
    * reopening or stealing focus (so it can mirror an external input the user is
-   * typing into). Accepts an ISO date/datetime, a {start,end} range, or null to
-   * clear. Does not emit `onSelect`.
+   * typing into). Accepts an ISO date/datetime or a Date, a {start,end} range, or
+   * null to clear. Does not emit `onSelect`. Setting the value it already has
+   * changes nothing — the visible month stays put, and so does a range that is
+   * only half picked.
    */
   setValue(value) {
-    var _a, _b, _c;
-    const datePart = (iso) => iso && iso.includes("T") ? iso.split("T")[0] : iso || "";
-    if (value && typeof value === "object") {
-      this.startISO = datePart(value.start || "");
-      this.endISO = datePart(value.end || "");
-    } else {
-      this.startISO = datePart(value || "");
-      this.endISO = "";
-    }
+    const next = this.parseValue(value);
+    const clears = !next[0] && !next[2] && !same(this.snapshot(), next);
+    if (same(this.known, next) && !clears) return;
+    this.known = next;
+    this.reported = null;
+    this.load(next);
+    this.showValue();
+  }
+  /** Show the current value in the calendars and time controls. */
+  showValue() {
+    var _a, _b;
+    (_a = this.views[0]) == null ? void 0 : _a.setValue(this.startISO || null);
     if (this.opt.mode === "range") {
-      (_a = this.views[0]) == null ? void 0 : _a.setValue(this.startISO || null);
-      (_b = this.views[this.views.length - 1]) == null ? void 0 : _b.setValue(this.endISO || null);
+      (_b = this.views[1]) == null ? void 0 : _b.setValue(this.endISO || null);
       this.refreshRange();
-    } else {
-      (_c = this.views[0]) == null ? void 0 : _c.setValue(this.startISO || null);
     }
+    this.timeRefreshers.forEach((refresh) => refresh());
   }
   // ===== Build =====
   buildPanel() {
     this.panel = document.createElement("div");
-    const ltr = this.lang === "en";
-    this.panel.className = "hdp" + (this.opt.inline ? " hdp-inline" : " hdp-popup") + " hdp-size-" + this.opt.size + (this.opt.compact ? " hdp-compact" : "") + (this.opt.rounded ? " hdp-rounded" : "") + (this.opt.headerBorder ? "" : " hdp-head-plain") + (this.opt.theme === "dark" ? " hdp-dark" : "") + (this.opt.theme === "auto" ? " hdp-theme-auto" : "") + (ltr ? " hdp-ltr" : "");
-    this.panel.dir = ltr ? "ltr" : "rtl";
+    this.panel.className = "hdp" + (this.opt.inline ? " hdp-inline" : " hdp-popup") + " hdp-size-" + this.opt.size + (this.opt.compact ? " hdp-compact" : "") + (this.opt.rounded ? " hdp-rounded" : "") + (this.opt.headerBorder ? "" : " hdp-head-plain") + (this.opt.theme === "dark" ? " hdp-dark" : "") + (this.opt.theme === "auto" ? " hdp-theme-auto" : "");
+    this.panel.id = `hdp-panel-${++popupCount}`;
+    if (!this.opt.inline) this.panel.setAttribute("role", "dialog");
+    this.applyDir();
+    this.applyDisabled();
+    this.panel.classList.toggle("hdp-readonly", this.opt.readonly);
+    ["click", "mousedown", "keydown", "input", "change"].forEach(
+      (type) => this.panel.addEventListener(type, (e) => {
+        if (!this.opt.disabled) return;
+        e.stopImmediatePropagation();
+        if (e.key !== "Tab") e.preventDefault();
+      }, true)
+    );
     if (this.opt.primaryColor) {
       this.panel.style.setProperty("--hdp-primary", this.opt.primaryColor);
       this.panel.style.setProperty(
         "--hdp-primary-soft",
         `color-mix(in srgb, ${this.opt.primaryColor} 14%, transparent)`
       );
-      this.panel.style.setProperty("--hdp-on-primary", onPrimaryColor(this.opt.primaryColor));
     }
     this.renderPanel();
   }
   renderPanel() {
     this.panel.innerHTML = "";
+    if (!this.opt.inline) this.panel.setAttribute("aria-label", this.opt.labels.popupTitle);
     this.views.forEach((v) => v.destroy());
     this.views = [];
+    this.timeRefreshers = [];
     const tabs = document.createElement("div");
     tabs.className = "hdp-tabs";
     const order = this.opt.calendar === "hebrew" ? ["hebrew", "gregorian"] : ["gregorian", "hebrew"];
@@ -2075,60 +2159,106 @@ var DatePicker = class {
     this.panel.appendChild(body);
     this.presetsEl = null;
     if (this.opt.mode === "range") {
-      if (this.opt.presets) body.appendChild(this.buildPresets());
       body.appendChild(this.buildRangeColumn("start"));
       body.appendChild(this.buildRangeColumn("end"));
+      this.refreshPresets();
     } else {
       const col = document.createElement("div");
       col.className = "hdp-col";
       const grid = document.createElement("div");
       col.appendChild(grid);
-      this.views.push(this.makeView(grid, this.startISO, (iso) => {
+      this.views.push(this.makeView(grid, (iso) => {
         this.startISO = iso;
-        if (!this.opt.time && this.opt.closeOnSelect) this.commitClose();
-        else this.emit();
+        this.emit();
+        if (!this.opt.time && this.opt.closeOnSelect) this.close("select");
       }, {
+        value: this.startISO || null,
+        // Arrow keys move the selection; it is committed by Enter or OK.
+        onChange: (iso) => {
+          this.startISO = iso;
+        },
         // Double-clicking a day always picks it and closes — even when
         // closeOnSelect is false or a time picker is shown.
         onDblPick: (iso) => this.onSingleDbl(iso)
       }));
       if (this.opt.time) {
-        col.appendChild(
-          this.buildTimeControl(() => this.startTime, (t) => {
-            this.startTime = t;
-            this.emit();
-          })
-        );
+        this.addTimeControl(col, () => this.startTime, (t) => {
+          this.startTime = t;
+          this.emitTime();
+        });
       }
       body.appendChild(col);
     }
     this.panel.appendChild(this.buildActions());
+    this.refreshActions();
   }
   // ===== Quick-range presets (range mode) =====
   /** Resolve the preset list (custom array or the built-ins) to static ranges,
    * evaluated against the ACTIVE calendar tab. */
   resolvedPresets() {
     const list = Array.isArray(this.opt.presets) ? this.opt.presets : builtinPresets(this.opt.labels);
+    const { min, max } = this.opt;
+    const lo = splitDateTime(min).date;
+    const hi = splitDateTime(max).date;
     return list.map((p) => {
-      const r = typeof p.range === "function" ? p.range(this.type) : p.range;
-      return { label: p.label, start: r.start, end: r.end };
+      let { start, end } = typeof p.range === "function" ? p.range(this.type) : p.range;
+      let disabled = isOutOfRange(start, end, min, max);
+      if (!disabled) {
+        if (lo && compareISO(start, lo) < 0) start = lo;
+        if (hi && compareISO(end, hi) > 0) end = hi;
+        const free = this.cutBlockedEnds(start, end);
+        if (free) [start, end] = free;
+        else disabled = true;
+      }
+      return { label: p.label, start, end, disabled: disabled || this.opt.readonly };
     });
   }
-  buildPresets() {
+  /** Move the ends of a range inward past blocked days; null when all are blocked. */
+  cutBlockedEnds(start, end) {
+    if (this.opt.precision !== "day" || !(this.own.disabledDates || this.own.isDateDisabled)) return [start, end];
+    const free = (iso) => this.canPick(iso);
+    while (compareISO(start, end) <= 0 && !free(start)) start = toISO(shiftDays(parseISO(start), 1));
+    while (compareISO(start, end) <= 0 && !free(end)) end = toISO(shiftDays(parseISO(end), -1));
+    return compareISO(start, end) <= 0 ? [start, end] : null;
+  }
+  canPick(iso) {
+    const { min, max, precision } = this.opt;
+    const { disabledDates, isDateDisabled } = this.own;
+    return isPickable(iso, { type: this.type, precision, min, max, disabledDates, isDateDisabled });
+  }
+  /** Show the presets sidebar as the options (and today's date) have it now. An
+   * unchanged list is left alone, so a hover or focus in it survives. */
+  refreshPresets() {
+    var _a;
+    if (this.opt.mode !== "range") return;
+    const list = this.opt.presets ? this.resolvedPresets() : null;
+    const key = JSON.stringify(list);
+    if (this.presetsEl && key === this.presetsKey) return;
+    this.presetsKey = key;
+    (_a = this.presetsEl) == null ? void 0 : _a.remove();
+    this.presetsEl = null;
+    if (!list) return;
+    this.presetsEl = this.buildPresets(list);
+    this.panel.querySelector(".hdp-body").prepend(this.presetsEl);
+    this.updatePresetActive();
+  }
+  buildPresets(presets) {
     const wrap = ce2("div", "hdp-presets");
-    this.resolvedPresets().forEach((p) => {
+    const list = wrap.appendChild(ce2("div", "hdp-presets-list"));
+    presets.forEach((p) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "hdp-preset";
       b.textContent = p.label;
       b.dataset.start = p.start;
       b.dataset.end = p.end;
-      if (this.opt.showTooltips) b.title = `${p.start} \u2190 ${p.end}`;
+      b.disabled = p.disabled;
+      if (this.opt.showTooltips) b.title = this.rangeText(p.start, p.end);
       b.onclick = (e) => {
         e.stopPropagation();
         this.applyPreset(p.start, p.end);
       };
-      wrap.appendChild(b);
+      list.appendChild(b);
     });
     const custom = document.createElement("button");
     custom.type = "button";
@@ -2139,20 +2269,15 @@ var DatePicker = class {
       e.stopPropagation();
       (_a = this.views[0]) == null ? void 0 : _a.focus();
     };
-    wrap.appendChild(custom);
-    this.presetsEl = wrap;
-    this.updatePresetActive();
+    list.appendChild(custom);
     return wrap;
   }
   applyPreset(start, end) {
-    var _a, _b;
     this.startISO = start;
     this.endISO = end;
-    (_a = this.views[0]) == null ? void 0 : _a.setValue(start);
-    (_b = this.views[this.views.length - 1]) == null ? void 0 : _b.setValue(end);
-    this.refreshRange();
+    this.showValue();
     this.emit();
-    if (!this.opt.time && this.opt.closeOnSelect && !this.opt.inline) this.close();
+    if (!this.opt.time && this.opt.closeOnSelect) this.close("select");
   }
   /** Highlight the preset matching the committed range (or "custom" when none). */
   updatePresetActive() {
@@ -2183,10 +2308,11 @@ var DatePicker = class {
     col.appendChild(label);
     const grid = document.createElement("div");
     col.appendChild(grid);
-    const initial = which === "start" ? this.startISO || null : this.endISO || this.nextMonthISO(this.startISO);
     const [lo, hi] = this.rangeForDisplay();
     this.views.push(
-      this.makeView(grid, initial || "", (iso) => this.onRangeClick(iso, which), {
+      this.makeView(grid, (iso) => this.onRangeClick(iso, which), {
+        value: (which === "start" ? this.startISO : this.endISO) || null,
+        openOn: which === "start" ? null : this.nextMonthISO(this.startISO),
         rangeStart: lo,
         rangeEnd: hi,
         onDblPick: (iso) => this.onRangeDbl(iso),
@@ -2202,12 +2328,12 @@ var DatePicker = class {
       const getT = which === "start" ? () => this.startTime : () => this.endTime;
       const setT = which === "start" ? (t) => {
         this.startTime = t;
-        this.emit();
+        this.emitTime();
       } : (t) => {
         this.endTime = t;
-        this.emit();
+        this.emitTime();
       };
-      col.appendChild(this.buildTimeControl(getT, setT));
+      this.addTimeControl(col, getT, setT);
     }
     return col;
   }
@@ -2215,17 +2341,20 @@ var DatePicker = class {
   //  1) BEFORE a full range exists — a click *sequence*: the first click sets
   //     the start, the second sets the end. This works within a single calendar
   //     (click day A then day B in the same grid) or across both.
-  //  2) AFTER a full range exists — *column-aware* adjustment: a click in the
-  //     start calendar moves the START (keeping the end), a click in the end
-  //     calendar moves the END (keeping the start). So clicking inside an
-  //     existing range shrinks it from that side instead of wiping it.
+  //  2) AFTER a full range exists, by `rangeBehavior`:
+  //     'adjust'  — *column-aware*: a click in the start calendar moves the START
+  //                 (keeping the end), a click in the end calendar moves the END.
+  //                 So clicking inside an existing range shrinks it from that side
+  //                 instead of wiping it.
+  //     'restart' — the click is the first one of a new range.
   // Endpoints are normalised so start ≤ end.
   onRangeClick(iso, which) {
+    var _a, _b;
     const complete = !!this.startISO && !!this.endISO;
-    if (!complete) {
-      if (!this.startISO) this.startISO = iso;
-      else this.endISO = iso;
-    } else if (which === "start") {
+    if (complete && this.opt.rangeBehavior === "restart") {
+      this.startISO = iso;
+      this.endISO = "";
+    } else if (complete ? which === "start" : !this.startISO) {
       this.startISO = iso;
     } else {
       this.endISO = iso;
@@ -2236,24 +2365,21 @@ var DatePicker = class {
       this.endISO = t;
     }
     this.refreshRange();
+    if (this.isHalf) (_b = (_a = this.opt).onRangeStart) == null ? void 0 : _b.call(_a, this.combine(this.startISO, this.startTime));
     this.emit();
-    if (this.startISO && this.endISO && !this.opt.time && this.opt.closeOnSelect) {
-      this.commitClose();
-    }
+    if (!this.isHalf && !this.opt.time && this.opt.closeOnSelect) this.close("select");
   }
   onRangeDbl(iso) {
     this.startISO = iso;
     this.endISO = iso;
     this.refreshRange();
-    this.emit();
-    if (!this.opt.inline) this.close();
+    this.confirm();
   }
   // Single mode: double-clicking a day picks it and closes the popup, even when
   // closeOnSelect is false or a time picker is shown.
   onSingleDbl(iso) {
     this.startISO = iso;
-    this.emit();
-    if (!this.opt.inline) this.close();
+    this.confirm();
   }
   // For highlighting: when only one endpoint is chosen, that endpoint is the
   // range start and the end is null (so the views know we're mid-pick and can
@@ -2268,7 +2394,7 @@ var DatePicker = class {
   refreshRange() {
     const [lo, hi] = this.rangeForDisplay();
     this.views.forEach((v) => v.setRange(lo, hi));
-    this.updateRangeHint();
+    this.refreshActions();
     this.updatePresetActive();
   }
   // Show the prospective range (start → hovered) on BOTH calendars while the
@@ -2293,7 +2419,7 @@ var DatePicker = class {
       this.previewClearTimer = null;
     }, 60);
   }
-  makeView(host, value, onPick, rangeOpts) {
+  makeView(host, onPick, viewOpts) {
     return new CalendarView(host, {
       type: this.type,
       precision: this.opt.precision,
@@ -2307,9 +2433,11 @@ var DatePicker = class {
       diaspora: this.opt.diaspora,
       min: this.opt.min,
       max: this.opt.max,
-      value: value || null,
+      disabledDates: this.own.disabledDates,
+      isDateDisabled: this.own.isDateDisabled,
+      readonly: this.opt.readonly,
       onPick,
-      ...rangeOpts
+      ...viewOpts
     });
   }
   timeStyleNorm() {
@@ -2324,6 +2452,21 @@ var DatePicker = class {
       default:
         return "dropdown";
     }
+  }
+  /** Append a time control that can be rebuilt when the value changes from outside. */
+  addTimeControl(col, get, set) {
+    const build = () => {
+      const el2 = this.buildTimeControl(get, set);
+      el2.toggleAttribute("inert", this.opt.readonly);
+      return el2;
+    };
+    let node = build();
+    col.appendChild(node);
+    this.timeRefreshers.push(() => {
+      const fresh = build();
+      node.replaceWith(fresh);
+      node = fresh;
+    });
   }
   // Time picker control (per column). Styles: native | dropdown | stepper | clock.
   buildTimeControl(get, set) {
@@ -2416,18 +2559,22 @@ var DatePicker = class {
     actions.className = "hdp-actions";
     const L = this.opt.labels;
     const clear = btn("hdp-btn hdp-btn-ghost", L.clear, () => {
-      this.startISO = "";
-      this.endISO = "";
-      this.refreshRange();
-      if (this.opt.onSelect) this.opt.onSelect(this.result());
-      if (!this.opt.inline) this.close();
+      var _a, _b;
+      const had = this.known[0] || this.known[2];
+      this.load(this.parseValue(null));
+      this.showValue();
+      if (had) {
+        this.emit();
+        (_b = (_a = this.opt).onClear) == null ? void 0 : _b.call(_a);
+      }
+      this.close("select");
     });
     const today = btn("hdp-btn hdp-btn-ghost", L.today, () => {
       var _a, _b;
-      const iso = toISO(/* @__PURE__ */ new Date());
+      const iso = snapToPrecision(toISO(/* @__PURE__ */ new Date()), this.opt.precision, this.type);
       if (this.opt.mode === "range") {
         const complete = !!this.startISO && !!this.endISO;
-        const which = !complete ? this.startISO ? "end" : "start" : this.lastFocusedCol;
+        const which = !complete ? this.startISO ? "end" : "start" : this.opt.rangeBehavior === "restart" ? "start" : this.lastFocusedCol;
         const viewIdx = which === "start" ? 0 : this.views.length - 1;
         (_a = this.views[viewIdx]) == null ? void 0 : _a.setValue(iso);
         this.onRangeClick(iso, which);
@@ -2437,8 +2584,11 @@ var DatePicker = class {
         this.emit();
       }
     });
-    const ok = btn("hdp-btn hdp-btn-primary", L.confirm, () => this.commitClose());
+    const ok = btn("hdp-btn hdp-btn-primary", L.confirm, () => this.confirm());
     if (this.opt.showTooltips) ok.title = `${L.confirm} (Enter)`;
+    clear.disabled = this.opt.readonly;
+    this.okButton = ok;
+    this.todayButton = today;
     actions.appendChild(clear);
     actions.appendChild(today);
     const spacer = document.createElement("div");
@@ -2452,15 +2602,19 @@ var DatePicker = class {
     actions.appendChild(ok);
     return actions;
   }
-  updateRangeHint() {
+  /** What the action bar shows for the current value and options. */
+  refreshActions() {
+    const { readonly, emitPartial, singleDayRange } = this.opt;
+    if (this.todayButton) this.todayButton.disabled = readonly || !this.canPick(toISO(/* @__PURE__ */ new Date()));
+    if (this.okButton) this.okButton.disabled = readonly || this.isHalf && !emitPartial && !singleDayRange;
     const hint = this.panel.querySelector(".hdp-range-hint");
     if (!hint) return;
-    if (this.startISO && this.endISO) {
-      const [a, b] = this.sortedRange();
-      hint.textContent = `${a} \u2190 ${b}`;
-    } else {
-      hint.textContent = "";
-    }
+    if (this.isHalf) hint.textContent = this.rangeText(this.startISO || this.endISO, "\u2026");
+    else hint.textContent = this.startISO ? this.rangeText(...this.sortedRange()) : "";
+  }
+  /** "start → end", with the arrow pointing along the reading direction. */
+  rangeText(a, b) {
+    return `${a} ${this.lang === "en" ? "\u2192" : "\u2190"} ${b}`;
   }
   sortedRange() {
     if (compareISO(this.startISO, this.endISO) <= 0) return [this.startISO, this.endISO];
@@ -2483,56 +2637,85 @@ var DatePicker = class {
     }
     return { iso: this.combine(this.startISO, this.startTime), type: this.type };
   }
+  /** Report the value. Half a range is reported only with `emitPartial`. */
   emit() {
-    if (this.opt.onSelect) this.opt.onSelect(this.result());
+    var _a, _b;
+    if (this.isHalf && !this.opt.emitPartial) return;
+    this.known = this.reported = this.snapshot();
+    (_b = (_a = this.opt).onSelect) == null ? void 0 : _b.call(_a, this.result());
   }
-  commitClose() {
+  /** A time was chosen; without a date there is nothing to report yet. */
+  emitTime() {
+    if (this.startISO || this.endISO) this.emit();
+  }
+  /** `singleDayRange`: take the only day picked as both ends. */
+  completeRange() {
+    if (!this.isHalf) return;
+    this.startISO = this.endISO = this.startISO || this.endISO;
+    this.refreshRange();
     this.emit();
-    if (!this.opt.inline) this.close();
   }
+  /** OK / double-click: report the value, unless that was just done, and close. */
+  confirm() {
+    if (this.opt.singleDayRange) this.completeRange();
+    if (!same(this.reported, this.snapshot())) this.emit();
+    this.close("select");
+  }
+  /** What the end calendar opens on: the month after `base` in the active calendar. */
   nextMonthISO(base) {
-    const d = base ? new Date(base) : /* @__PURE__ */ new Date();
-    const day = d.getDate();
-    const nd = new Date(d.getFullYear(), d.getMonth() + 1, 1);
-    const lastD = new Date(nd.getFullYear(), nd.getMonth() + 1, 0).getDate();
-    nd.setDate(Math.min(day, lastD));
-    return toISO(nd);
+    var _a;
+    const [, last] = unitSpan((_a = parseISO(base)) != null ? _a : /* @__PURE__ */ new Date(), "month", this.type);
+    return toISO(shiftDays(parseISO(last), 1));
   }
   // ===== Popup positioning =====
   // The panel is fixed-positioned and re-placed on every scroll/resize, tracking
   // the anchor's LIVE rect. Because `top` is derived from the anchor each time
   // (and NOT clamped to the viewport), the panel scrolls WITH the anchor and
   // leaves the screen gradually as the anchor does — instead of staying pinned
-  // to the viewport edge in the user's face. The above/below side is decided
-  // once at open (so it never jitters mid-scroll); the panel always sits fully
-  // above or below the anchor, so it never covers it.
-  position(anchor, decideSide = false) {
-    const gap = 6;
+  // to the viewport edge in the user's face.
+  //
+  // `what`: 'side'   — opening / viewport resize: pick above or below, then size;
+  //         'size'   — the panel's content changed: keep the side;
+  //         'follow' — the page scrolled: just track the anchor.
+  place(what) {
+    const anchor = this.host;
+    if (!anchor || !this.isOpen) return;
+    const style = this.panel.style;
     const r = anchor.getBoundingClientRect();
-    const pw = this.panel.offsetWidth;
-    const ph = this.panel.offsetHeight;
-    const vw = window.innerWidth;
     const vh = window.innerHeight;
-    if (decideSide) {
-      const roomBelow = vh - r.bottom;
-      const roomAbove = r.top;
-      if (this.opt.keepAnchorVisible) {
-        this.placeAbove = roomBelow < 120 && roomAbove > roomBelow;
-      } else {
-        this.placeAbove = roomBelow < ph + gap && roomAbove > roomBelow;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    if (what !== "follow") {
+      style.maxHeight = "";
+      const full = this.panel.offsetHeight;
+      const below = vh - r.bottom - GAP - EDGE;
+      const above = r.top - GAP - EDGE;
+      if (what === "side") {
+        const wanted = this.opt.keepAnchorVisible ? Math.min(full, 200) : full;
+        this.placeAbove = below < wanted && above > below;
+      }
+      const room = this.placeAbove ? above : below;
+      this.overlap = 0;
+      if (full > room && (full > vh - 2 * EDGE || full - room > this.pageScrollRoom())) {
+        const height2 = Math.min(full, Math.max(room, Math.min(MIN_POPUP_H, vh - 2 * EDGE)));
+        style.maxHeight = height2 + "px";
+        this.overlap = height2 - room;
       }
     }
-    const top = this.placeAbove ? r.top - ph - gap : r.bottom + gap;
-    let left = r.left;
-    if (left + pw > vw - 8) left = Math.max(8, vw - pw - 8);
-    if (left < 8) left = 8;
-    this.panel.style.position = "fixed";
-    this.panel.style.top = top + "px";
-    this.panel.style.left = left + "px";
+    const height = this.panel.offsetHeight;
+    const top = this.placeAbove ? r.top - GAP - height + this.overlap : r.bottom + GAP - this.overlap;
+    const width = this.panel.offsetWidth;
+    const rtl = getComputedStyle(anchor).direction === "rtl";
+    const left = Math.max(EDGE, Math.min(rtl ? r.right - width : r.left, vw - width - EDGE));
+    style.position = "fixed";
+    style.top = top + "px";
+    style.left = left + "px";
   }
-  /** Suppress unused-warning for stored original value (kept for re-init). */
-  _origin() {
-    return this.originalValue;
+  /** How far the page can still scroll to reveal a panel that sticks out. */
+  pageScrollRoom() {
+    const doc = document.documentElement;
+    const locked = [doc, document.body].some((el2) => getComputedStyle(el2).overflowY === "hidden");
+    if (locked || this.placeAbove || this.panel.parentElement !== document.body) return 0;
+    return doc.scrollHeight - window.innerHeight - window.scrollY;
   }
 };
 function startOfToday() {
@@ -2540,22 +2723,20 @@ function startOfToday() {
   return new Date(n.getFullYear(), n.getMonth(), n.getDate());
 }
 function shiftDays(d, n) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-}
-function hebMonthInYear(year, month) {
-  const ms = getMonthsForYear(year);
-  return ms.find((m) => m.num === month) || (month.startsWith("Adar") ? ms.find((m) => m.num.startsWith("Adar")) : void 0) || ms[0];
+  const out = new Date(d);
+  out.setDate(out.getDate() + n);
+  return out;
 }
 function hebSameDayLastYear() {
   const t = startOfToday();
   const p = gregToHebParts(t);
   if (p.year - 1 < 1) return t;
-  const m = hebMonthInYear(p.year - 1, p.month);
+  const m = sameHebMonthInYear(p.year - 1, p.month);
   return hebToGreg(p.year - 1, m.num, p.day) || t;
 }
 function hebThisMonthSpan() {
   const p = gregToHebParts(startOfToday());
-  const m = hebMonthInYear(p.year, p.month);
+  const m = sameHebMonthInYear(p.year, p.month);
   const first = hebToGreg(p.year, m.num, 1) || startOfToday();
   return { start: toISO(first), end: toISO(shiftDays(first, m.days - 1)) };
 }
@@ -2726,254 +2907,462 @@ function btn(cls, text, onClick) {
 // src/core/date-input.ts
 var CAL_ICON = '<svg class="hdp-cal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
 var p2 = (n) => String(n).padStart(2, "0");
-function maskDate(text) {
-  const dg = String(text).replace(/\D/g, "").slice(0, 8);
-  let day = dg.slice(0, 2), mon = dg.slice(2, 4);
-  const yr = dg.slice(4, 8);
-  if (day.length === 2) day = p2(Math.min(31, Math.max(1, +day)));
-  if (mon.length === 2) mon = p2(Math.min(12, Math.max(1, +mon)));
-  let s = day;
-  if (dg.length >= 2) s += "/" + mon;
-  if (dg.length >= 4) s += "/" + yr;
-  return s;
-}
-function parseTyped(text) {
-  const m = String(text).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (!m) return "";
-  const d = new Date(+m[3], +m[2] - 1, +m[1]);
-  return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? toISO(d) : "";
-}
-function parseGregFlexible(text) {
-  text = String(text).trim();
-  let m = text.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
-  if (m) {
-    const d = new Date(+m[3], +m[2] - 1, +m[1]);
-    if (d.getDate() === +m[1] && d.getMonth() === +m[2] - 1) return toISO(d);
+var NAV_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"];
+var FIELDS = [
+  { len: 2, min: 1, max: 31, sep: "/" },
+  { len: 2, min: 1, max: 12, sep: "/" },
+  { len: 4, min: 0, max: 9999, sep: " " },
+  { len: 2, min: 0, max: 23, sep: ":" },
+  { len: 2, min: 0, max: 59, sep: ":" },
+  { len: 2, min: 0, max: 59, sep: "" }
+];
+function maskDate(text, fields = 3) {
+  const clean = text.replace(/[^\d/.\-:\s]/g, "");
+  if (!/\d/.test(clean)) return "";
+  const parts = clean.split(/\D+/);
+  let out = "";
+  for (let i = 0; i < parts.length && i < fields; i++) {
+    const { len, min, max, sep } = FIELDS[i];
+    let part = parts[i];
+    const isLast = i === parts.length - 1;
+    if (part.length > len) {
+      if (isLast) parts.push(part.slice(len));
+      part = part.slice(0, len);
+    } else if (part && part.length < len && i === parts.length - 2 && !parts[i + 1]) {
+      part = part.padStart(len, "0");
+    }
+    if (part.length === len) part = String(Math.min(max, Math.max(min, +part))).padStart(len, "0");
+    out += part;
+    const more = i < parts.length - 1;
+    const autoSep = part.length === len && sep !== " ";
+    if (i < fields - 1 && (more || autoSep)) out += sep;
   }
-  m = text.match(/^(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})$/);
-  if (m) {
-    const d = new Date(+m[1], +m[2] - 1, +m[3]);
-    if (d.getMonth() === +m[2] - 1 && d.getDate() === +m[3]) return toISO(d);
+  return out;
+}
+var TIME = "(?:[T\\s,]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?";
+var DMY = new RegExp(`^(\\d{1,2})[/.\\-](\\d{1,2})[/.\\-](\\d{4})${TIME}$`);
+function parseDateText(text) {
+  const s = text.trim();
+  const m = s.match(DMY);
+  if (!m) {
+    const iso = splitDateTime(s);
+    return iso.date ? iso : null;
   }
-  return "";
+  const date = makeISO(+m[3], +m[2], +m[1]);
+  if (!date || +(m[4] || 0) > 23 || +(m[5] || 0) > 59 || +(m[6] || 0) > 59) return null;
+  return { date, time: m[4] ? `${m[4].padStart(2, "0")}:${m[5]}:${m[6] || "00"}` : "" };
+}
+function formatValue(given, opt) {
+  const value = toISOValue(given, !!opt.time);
+  if (!value) return "";
+  if (typeof value === "object") {
+    return `${formatValue(value.start, opt)} \u2013 ${formatValue(value.end, opt)}`;
+  }
+  const { date, time } = splitDateTime(value);
+  const d = parseISO(date);
+  if (!d) return "";
+  const hebrew = opt.calendar === "hebrew";
+  const year = String(d.getFullYear()).padStart(4, "0");
+  if (opt.precision === "year") return hebrew ? hebYearGematriaFull(gregToHebParts(d).year) : year;
+  if (opt.precision === "month") {
+    return hebrew ? hebMonthYearLabel(d, opt.locale) : `${p2(d.getMonth() + 1)}/${year}`;
+  }
+  const day = hebrew ? hebFullString(d, opt.locale) : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${year}`;
+  return opt.time && time ? `${day} ${time.slice(0, opt.seconds ? 8 : 5)}` : day;
+}
+function findDates(text) {
+  const one = /(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4})(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?/g;
+  return (text.match(one) || []).map(parseDateText).filter((d) => !!d);
 }
 var DateInput = class {
   constructor(opt = {}) {
-    this.iconBtn = null;
+    this.els = null;
+    /** The element mount() created (attach() leaves the page's elements alone). */
+    this.built = null;
     this.picker = null;
-    this.isOpen = false;
-    var _a, _b, _c;
+    this.disposers = [];
+    /** Attributes set on the field from the options, to remove them again. */
+    this.attrs = [];
+    /** The field's classes without the ones from `inputAttrs`. */
+    this.baseClass = "";
     this.opt = opt;
-    this.value = (_a = opt.value) != null ? _a : null;
+    this.value = toISOValue(opt.value, this.setting("time"));
     this.isRange = opt.mode === "range";
     this.iconOnly = opt.iconOnly === true;
-    const gregDisplay = ((_b = opt.displayCalendar) != null ? _b : getGlobalConfig().displayCalendar) === "gregorian";
-    this.editable = !this.iconOnly && opt.allowInput !== false && gregDisplay && ((_c = opt.precision) != null ? _c : "day") === "day" && !this.isRange;
+    const gregDisplay = this.setting("displayCalendar") === "gregorian";
+    this.editable = !this.iconOnly && opt.allowInput !== false && gregDisplay && this.precision === "day" && !this.isRange;
     this.openByInputClick = !gregDisplay || opt.openOnInputClick !== false;
   }
+  /** Build the field inside `host`. */
   mount(host) {
-    var _a;
-    if (this.iconOnly) return this.mountIconOnly(host);
     const wrap = document.createElement("span");
-    wrap.className = "hdp-field";
-    wrap.innerHTML = CAL_ICON + '<input class="hdp-input" type="text" inputmode="numeric" /><button class="hdp-clear" type="button" tabindex="-1" aria-label="clear">\xD7</button>';
-    const icon = wrap.querySelector(".hdp-cal-icon");
-    this.input = wrap.querySelector(".hdp-input");
-    this.clearBtn = wrap.querySelector(".hdp-clear");
-    this.input.readOnly = false;
-    this.input.placeholder = (_a = this.opt.placeholder) != null ? _a : "";
-    if (this.editable) this.input.dir = "ltr";
-    icon.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.open();
-    });
-    if (this.openByInputClick) {
-      this.input.addEventListener("click", () => this.open());
-      this.input.addEventListener("focus", () => this.open());
+    this.built = wrap;
+    if (this.iconOnly) {
+      wrap.className = "hdp-field hdp-field-icononly";
+      wrap.innerHTML = `<button class="hdp-icon-btn" type="button">${CAL_ICON}</button>`;
+    } else {
+      wrap.className = "hdp-field";
+      wrap.innerHTML = CAL_ICON + '<input class="hdp-input" type="text" /><button class="hdp-clear" type="button" tabindex="-1">\xD7</button>';
     }
-    this.input.addEventListener("paste", (e) => {
-      var _a2;
-      const txt = ((_a2 = e.clipboardData || window.clipboardData) == null ? void 0 : _a2.getData("text")) || "";
-      const iso = parseGregFlexible(txt);
-      if (iso) {
-        e.preventDefault();
-        this.commit(iso);
-        if (this.picker) this.picker.setValue(iso);
-      }
+    host.appendChild(wrap);
+    this.on(wrap, "change", (e) => e.stopPropagation());
+    return this.attach({
+      anchor: wrap,
+      input: wrap.querySelector(".hdp-input"),
+      trigger: wrap.querySelector(".hdp-icon-btn, .hdp-cal-icon"),
+      clear: wrap.querySelector(".hdp-clear")
+    });
+  }
+  /** Drive a field whose elements already exist in the page. */
+  attach(els) {
+    var _a, _b, _c;
+    this.els = els;
+    const { input, trigger, clear } = els;
+    if (trigger) {
+      this.on(trigger, "click", (e) => {
+        e.stopPropagation();
+        if (this.picker) this.close();
+        else this.openAndFocus();
+      });
+    }
+    if (clear) {
+      this.on(clear, "mousedown", (e) => e.preventDefault());
+      this.on(clear, "click", (e) => {
+        e.stopPropagation();
+        this.commit(null);
+        this.close();
+      });
+    }
+    if (input) this.attachInput(input);
+    if (((_a = this.opt.lang) != null ? _a : getGlobalConfig().lang) === "auto") {
+      this.disposers.push(watchPageLang(() => this.refresh()));
+    }
+    this.baseClass = (_c = (_b = this.fieldEl()) == null ? void 0 : _b.getAttribute("class")) != null ? _c : "";
+    this.applyField();
+    this.setExpanded(false);
+    this.refresh();
+    return this;
+  }
+  attachInput(input) {
+    input.setAttribute("role", "combobox");
+    input.inputMode = this.editable ? "numeric" : "none";
+    if (this.editable) input.dir = "ltr";
+    if (this.openByInputClick) {
+      this.on(input, "focus", () => this.open());
+      this.on(input, "click", () => this.editable ? this.open() : this.openAndFocus());
+    }
+    this.on(input, "paste", (e) => {
+      var _a;
+      if (this.opt.readonly) return;
+      const pasted = this.parsePasted(((_a = e.clipboardData) == null ? void 0 : _a.getData("text")) || "");
+      if (!pasted) return;
+      e.preventDefault();
+      this.commit(pasted);
     });
     if (this.editable) {
-      this.input.addEventListener("input", () => this.onType());
-      this.input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+      this.on(input, "input", (e) => this.onType((e.inputType || "").startsWith("delete")));
+      this.on(input, "blur", () => this.settleText());
+      this.on(input, "keydown", (e) => {
+        const key = e.key;
+        if (key === "Enter") {
           e.preventDefault();
-          const iso = parseTyped(maskDate(this.input.value));
-          if (iso) {
-            this.commit(iso);
-            this.refresh();
-            this.close();
-          }
+          this.settleText();
+          this.close();
+        } else if (key === "ArrowDown") {
+          e.preventDefault();
+          this.openAndFocus();
         }
       });
-      this.input.addEventListener("blur", () => setTimeout(() => this.refresh(), 150));
     } else {
-      this.input.addEventListener("keydown", (e) => {
-        if (!e.ctrlKey && !e.metaKey && e.key.length === 1) e.preventDefault();
+      this.on(input, "beforeinput", (e) => {
+        if (e.inputType !== "insertLineBreak") e.preventDefault();
       });
+      this.on(input, "input", () => this.refresh());
+      this.on(input, "keydown", (e) => this.onOutputKey(e));
     }
-    this.clearBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.commit(null);
-      this.refresh();
-      this.close();
-    });
-    host.appendChild(wrap);
-    this.wrap = wrap;
-    this.refresh();
-    return this;
   }
-  /** Icon-only mode: render just a calendar-icon button that opens the picker —
-   * no text field, no typing, no visible/typed value. */
-  mountIconOnly(host) {
-    const wrap = document.createElement("span");
-    wrap.className = "hdp-field hdp-field-icononly";
-    const btn2 = document.createElement("button");
-    btn2.type = "button";
-    btn2.className = "hdp-icon-btn";
-    btn2.innerHTML = CAL_ICON;
-    btn2.setAttribute("aria-label", this.opt.placeholder || "Open date picker");
-    btn2.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.open();
-    });
-    wrap.appendChild(btn2);
-    host.appendChild(wrap);
-    this.wrap = wrap;
-    this.iconBtn = btn2;
-    this.refresh();
-    return this;
+  on(el2, type, fn) {
+    el2.addEventListener(type, fn);
+    this.disposers.push(() => el2.removeEventListener(type, fn));
   }
-  /** Programmatically set the value (e.g. from a framework model). */
+  /** Programmatically set the value (e.g. from a framework model). Echoing back
+   * the value it already has leaves the field and an open calendar untouched. */
   setValue(v) {
     var _a;
-    this.value = v != null ? v : null;
-    if (!(this.editable && document.activeElement === this.input)) this.refresh();
-    (_a = this.picker) == null ? void 0 : _a.setValue(v != null ? v : null);
+    const next = toISOValue(v, this.setting("time"));
+    if (JSON.stringify(next) === JSON.stringify(this.value)) return;
+    this.value = next;
+    this.refresh();
+    (_a = this.picker) == null ? void 0 : _a.setValue(next);
   }
   getValue() {
     return this.value;
+  }
+  /** Enable / disable the field at runtime. */
+  setDisabled(disabled) {
+    this.update({ disabled });
+  }
+  /** Make the field read-only (or not) at runtime. */
+  setReadonly(readonly) {
+    this.update({ readonly });
+  }
+  /**
+   * Change some options in place, without closing an open popup or losing typed
+   * text: the field's own attributes (`placeholder`, `name`, `id`, `required`,
+   * `inputAttrs`…) and what `DatePicker.update()` takes. `disabled` / `readonly`
+   * do close the popup.
+   */
+  update(options) {
+    var _a;
+    const { disabled, readonly } = this.opt;
+    this.opt = { ...this.opt, ...options };
+    (_a = this.picker) == null ? void 0 : _a.update(options);
+    this.applyField();
+    if (!!disabled !== !!this.opt.disabled || !!readonly !== !!this.opt.readonly) this.refresh();
+    else this.refreshNames();
   }
   destroy() {
     var _a, _b;
     (_a = this.picker) == null ? void 0 : _a.destroy();
     this.picker = null;
-    (_b = this.wrap) == null ? void 0 : _b.remove();
+    this.disposers.forEach((d) => d());
+    this.disposers = [];
+    (_b = this.built) == null ? void 0 : _b.remove();
+    this.built = null;
+    this.els = null;
+  }
+  /** Open the calendar popup (focus stays where it is). */
+  open() {
+    var _a, _b;
+    if (this.picker || !this.els || this.opt.disabled || this.opt.readonly) return;
+    const picker = new DatePicker({
+      ...this.opt,
+      inline: false,
+      value: this.value,
+      autoFocus: false,
+      // Typeable field: keep the input itself in view.
+      keepAnchorVisible: this.editable,
+      onOpen: void 0,
+      // called below, once this field knows its popup
+      onClose: (reason) => {
+        var _a2, _b2;
+        this.picker = null;
+        this.setExpanded(false);
+        (_b2 = (_a2 = this.opt).onClose) == null ? void 0 : _b2.call(_a2, reason);
+      },
+      onSelect: (r) => {
+        var _a2, _b2;
+        this.value = resultValue(r);
+        this.refresh();
+        (_b2 = (_a2 = this.opt).onSelect) == null ? void 0 : _b2.call(_a2, r);
+      }
+    });
+    picker.open(this.els.anchor);
+    if (!picker.opened) return;
+    this.picker = picker;
+    this.setExpanded(true, picker.panelId);
+    (_b = (_a = this.opt).onOpen) == null ? void 0 : _b.call(_a);
   }
   close() {
     var _a;
     (_a = this.picker) == null ? void 0 : _a.close();
   }
   // ---- internals ----
-  onType() {
+  openAndFocus() {
     var _a;
-    const caret = (_a = this.input.selectionStart) != null ? _a : this.input.value.length;
-    const before = this.input.value;
-    const masked = maskDate(before);
-    if (masked !== before) {
-      const digitsBefore = before.slice(0, caret).replace(/\D/g, "").length;
-      this.input.value = masked;
-      let idx = 0, seen = 0;
-      while (idx < masked.length && seen < digitsBefore) {
-        if (/\d/.test(masked[idx])) seen++;
-        idx++;
-      }
-      try {
-        this.input.setSelectionRange(idx, idx);
-      } catch {
-      }
+    this.open();
+    (_a = this.picker) == null ? void 0 : _a.focus();
+  }
+  /** An option that also has a global default. */
+  setting(key) {
+    var _a;
+    return (_a = this.opt[key]) != null ? _a : getGlobalConfig()[key];
+  }
+  get precision() {
+    var _a;
+    return (_a = this.opt.precision) != null ? _a : "day";
+  }
+  /** Put the field's own options on its element: the input, or the icon button. */
+  applyField() {
+    var _a, _b, _c;
+    const { input, trigger } = (_a = this.els) != null ? _a : {};
+    const { disabled, readonly, id, name, required, placeholder, autocomplete = "off", inputAttrs } = this.opt;
+    if (input) {
+      input.disabled = !!disabled;
+      input.readOnly = !!readonly;
     }
-    this.clearBtn.classList.toggle("is-shown", !!this.input.value);
-    const iso = parseTyped(this.input.value);
-    if (iso) {
-      this.commit(iso);
-      if (this.picker) this.picker.setValue(iso);
-      else this.open();
+    trigger == null ? void 0 : trigger.toggleAttribute("disabled", !!(disabled || readonly));
+    (_b = this.built) == null ? void 0 : _b.classList.toggle("is-disabled", !!disabled);
+    (_c = this.built) == null ? void 0 : _c.classList.toggle("is-readonly", !!readonly);
+    const field = this.fieldEl();
+    if (!field) return;
+    const own = input ? { id, name, required, placeholder, autocomplete } : { id };
+    const attrs = Object.entries({ ...own, ...inputAttrs }).filter(
+      ([k, v]) => v != null && (v !== false || k.startsWith("aria-"))
+    );
+    const names = attrs.map(([k]) => k);
+    this.attrs.filter((k) => !names.includes(k)).forEach((k) => field.removeAttribute(k));
+    this.attrs = names;
+    attrs.forEach(([k, v]) => field.setAttribute(k, v === true && !k.startsWith("aria-") ? "" : String(v)));
+    if (this.baseClass) field.setAttribute("class", `${this.baseClass} ${(inputAttrs == null ? void 0 : inputAttrs.class) || ""}`.trim());
+  }
+  /** The element that stands for the field: the input, or the icon-only button. */
+  fieldEl() {
+    var _a, _b, _c, _d;
+    return (_d = (_c = (_a = this.els) == null ? void 0 : _a.input) != null ? _c : this.iconOnly ? (_b = this.els) == null ? void 0 : _b.trigger : null) != null ? _d : null;
+  }
+  /** Tell assistive technology whether the calendar is open, and which one it is. */
+  setExpanded(open, panelId = "") {
+    const el2 = this.fieldEl();
+    if (!el2) return;
+    el2.setAttribute("aria-haspopup", "dialog");
+    el2.setAttribute("aria-expanded", String(open));
+    if (open) el2.setAttribute("aria-controls", panelId);
+    else el2.removeAttribute("aria-controls");
+  }
+  /** Keys on a non-typeable field: drive the calendar, never edit the text. */
+  onOutputKey(e) {
+    if (e.ctrlKey || e.metaKey) return;
+    if (NAV_KEYS.includes(e.key)) {
+      e.preventDefault();
+      if (this.picker) this.picker.pressKey(e.key, e.shiftKey);
+      else this.openAndFocus();
+    } else if (e.key === "Enter") {
+      if (!this.picker) return;
+      e.preventDefault();
+      this.picker.pressKey("Enter");
+    } else if (e.key === " ") {
+      e.preventDefault();
+      this.openAndFocus();
+    } else if (e.key.length === 1 || e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
     }
   }
-  commit(v) {
-    this.value = v;
-    if (this.opt.onSelect) this.opt.onSelect(this.result());
+  onType(deleting) {
+    var _a, _b;
+    const input = this.els.input;
+    if (!deleting) {
+      const before = input.value;
+      const caret = (_a = input.selectionStart) != null ? _a : before.length;
+      const fields = this.setting("time") ? this.setting("seconds") ? 6 : 5 : 3;
+      const masked = maskDate(before, fields);
+      if (masked !== before) {
+        input.value = masked;
+        let at = masked.length;
+        if (/\d/.test(before.slice(caret))) {
+          let digits = before.slice(0, caret).replace(/\D/g, "").length;
+          for (at = 0; at < masked.length && digits > 0; at++) if (/\d/.test(masked[at])) digits--;
+        }
+        input.setSelectionRange(at, at);
+      }
+    }
+    (_b = this.els.clear) == null ? void 0 : _b.classList.toggle("is-shown", !!input.value);
+    const complete = /^\d{2}\/\d{2}\/\d{4}( \d{2}:\d{2}(:\d{2})?)?$/.test(input.value);
+    const typed = complete ? this.parseOne(input.value) : null;
+    this.markInvalid(complete && !typed);
+    if (typed) this.commit(typed, false);
+  }
+  /** The user is done with the text: take it over, or restore the value's text. */
+  settleText() {
+    const text = this.els.input.value;
+    if (text === this.text()) return;
+    const typed = text.trim() ? this.parseOne(text) : null;
+    if (typed || !text.trim()) this.commit(typed);
+    else this.refresh();
+  }
+  /** Text → a value this field accepts (exists, inside [min, max]), or null. */
+  parseOne(text) {
+    const parsed = parseDateText(text);
+    return parsed && this.accept(parsed, typeof this.value === "string" ? this.value : "");
+  }
+  parsePasted(text) {
+    if (!this.isRange) return this.parseOne(text);
+    const found = findDates(text);
+    if (found.length !== 2) return null;
+    const now = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
+    const [a, b] = [this.accept(found[0], now.start), this.accept(found[1], now.end)];
+    if (!a || !b) return null;
+    return compareISO(a, b) <= 0 ? { start: a, end: b } : { start: b, end: a };
+  }
+  accept(parsed, current) {
+    const type = this.setting("calendar");
+    const precision = this.precision;
+    if (!isPickable(parsed.date, { ...this.opt, precision, type })) return null;
+    const date = snapToPrecision(parsed.date, precision, type);
+    if (!this.setting("time")) return date;
+    const time = parsed.time || splitDateTime(current).time || "00:00:00";
+    return `${date}T${time.slice(0, this.setting("seconds") ? 8 : 5)}`;
+  }
+  /** Take over a value chosen in the field itself, and report it if it is new. */
+  commit(v, rewriteText = true) {
+    var _a, _b, _c, _d, _e;
+    const changed = JSON.stringify(v) !== JSON.stringify(this.value);
+    if (changed) this.value = v;
+    if (rewriteText) this.refresh();
+    if (!changed) return;
+    (_a = this.picker) == null ? void 0 : _a.setValue(v);
+    (_c = (_b = this.opt).onSelect) == null ? void 0 : _c.call(_b, this.result());
+    if (!v) (_e = (_d = this.opt).onClear) == null ? void 0 : _e.call(_d);
   }
   result() {
-    var _a, _b;
+    const type = this.setting("calendar");
     if (this.isRange) {
-      const r = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
-      return { start: r.start, end: r.end, type: (_a = this.opt.calendar) != null ? _a : getGlobalConfig().calendar };
+      const { start, end } = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
+      return { start, end, type };
     }
-    return { iso: typeof this.value === "string" ? this.value : "", type: (_b = this.opt.calendar) != null ? _b : getGlobalConfig().calendar };
-  }
-  open() {
-    var _a;
-    if (this.isOpen) return;
-    const anchor = this.iconOnly ? this.iconBtn : this.input;
-    this.picker = new DatePicker({
-      ...this.opt,
-      inline: false,
-      value: (_a = this.value) != null ? _a : null,
-      // Typeable field: keep the caret in the input (don't focus the grid) and
-      // keep the input visible (panel sits fully above/below it, may overflow).
-      autoFocus: !this.editable,
-      keepAnchorVisible: this.editable,
-      onClose: () => {
-        this.isOpen = false;
-      },
-      onSelect: (r) => {
-        this.value = "iso" in r ? r.iso : { start: r.start, end: r.end };
-        if (this.opt.onSelect) this.opt.onSelect(r);
-        if (!(this.editable && document.activeElement === this.input)) this.refresh();
-      }
-    }).open(anchor);
-    this.isOpen = true;
+    return { iso: typeof this.value === "string" ? this.value : "", type };
   }
   hasValue() {
-    if (this.isRange) return !!(this.value && typeof this.value === "object" && (this.value.start || this.value.end));
     return !!this.value;
   }
-  fmtOne(iso) {
-    var _a, _b;
-    if (!iso) return "";
-    const d = parseISO(iso.split("T")[0]);
-    if (!d) return "";
-    const cal = (_a = this.opt.displayCalendar) != null ? _a : getGlobalConfig().displayCalendar;
-    const prec = (_b = this.opt.precision) != null ? _b : "day";
-    const t = this.opt.time && iso.includes("T") ? " " + iso.split("T")[1].slice(0, this.opt.seconds ? 8 : 5) : "";
-    if (prec === "year") return cal === "hebrew" ? hebYearGematriaFull(gregToHebParts(d).year) : String(d.getFullYear());
-    if (prec === "month") return cal === "hebrew" ? hebMonthYearLabel(d) : `${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
-    if (cal === "hebrew") return hebFullString(d) + t;
-    return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}` + t;
+  uiLang() {
+    var _a;
+    return resolveLang(this.setting("lang"), (_a = this.els) == null ? void 0 : _a.anchor);
   }
+  /** The value as shown in the field. */
+  text() {
+    return formatValue(this.value, {
+      calendar: this.setting("displayCalendar"),
+      precision: this.precision,
+      time: this.setting("time"),
+      seconds: this.setting("seconds"),
+      locale: resolveLocale(this.uiLang(), this.opt.locale)
+    });
+  }
+  markInvalid(invalid) {
+    var _a, _b;
+    const input = (_a = this.els) == null ? void 0 : _a.input;
+    const given = (_b = this.opt.inputAttrs) == null ? void 0 : _b["aria-invalid"];
+    if (invalid || given) input == null ? void 0 : input.setAttribute("aria-invalid", String(invalid || given));
+    else input == null ? void 0 : input.removeAttribute("aria-invalid");
+  }
+  /** Show the value in the field. */
   refresh() {
-    if (this.iconOnly) {
-      if (this.iconBtn) {
-        const txt = this.isRange ? (() => {
-          const v = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
-          return v.start || v.end ? `${this.fmtOne(v.start)} \u2013 ${this.fmtOne(v.end)}` : "";
-        })() : this.fmtOne(typeof this.value === "string" ? this.value : "");
-        if (txt) this.iconBtn.title = txt;
-        else this.iconBtn.removeAttribute("title");
-        this.iconBtn.classList.toggle("is-selected", this.hasValue());
-      }
-      return;
+    var _a;
+    if (!this.els) return;
+    if (this.els.input) this.els.input.value = this.text();
+    this.markInvalid(false);
+    (_a = this.els.clear) == null ? void 0 : _a.classList.toggle("is-shown", this.hasValue() && !this.opt.disabled && !this.opt.readonly);
+    this.refreshNames();
+  }
+  /** The accessible names, in the field's language. */
+  refreshNames() {
+    var _a;
+    if (!this.els) return;
+    const { trigger, clear } = this.els;
+    const labels = resolveLabels(this.uiLang(), this.opt.labels);
+    clear == null ? void 0 : clear.setAttribute("aria-label", labels.clear);
+    if (this.iconOnly && trigger) {
+      const name = ((_a = this.opt.inputAttrs) == null ? void 0 : _a["aria-label"]) || this.opt.placeholder || labels.openPicker;
+      trigger.setAttribute("aria-label", String(name));
+      const text = this.text();
+      if (text) trigger.setAttribute("title", text);
+      else trigger.removeAttribute("title");
+      trigger.classList.toggle("is-selected", this.hasValue());
     }
-    if (this.isRange) {
-      const v = this.value && typeof this.value === "object" ? this.value : { start: "", end: "" };
-      this.input.value = v.start || v.end ? `${this.fmtOne(v.start)} \u2013 ${this.fmtOne(v.end)}` : "";
-    } else {
-      this.input.value = this.fmtOne(typeof this.value === "string" ? this.value : "");
-    }
-    this.clearBtn.classList.toggle("is-shown", this.hasValue());
   }
 };
 
-export { CalendarView, DEFAULT_LABELS, DEFAULT_LABELS_EN, DateInput, DatePicker, MIN_DATE, MIN_ISO, buildYear, compareISO, getDayEvents, getGlobalConfig, getHoliday, getMonthsForYear, getParasha, getRoshChodesh, gregMonthNames, gregToHebParts, hebDayGematria, hebFullString, hebMonthName, hebMonthYearLabel, hebToGreg, hebYearGematria, hebYearGematriaFull, isLeapYear, langPreset, parseISO, resetGlobalConfig, setGlobalConfig, toISO };
+export { CalendarView, DEFAULT_LABELS, DEFAULT_LABELS_EN, DateInput, DatePicker, MIN_DATE, MIN_ISO, buildYear, compareISO, formatValue, getDayEvents, getGlobalConfig, getHoliday, getMonthsForYear, getParasha, getRoshChodesh, gregMonthNames, gregToHebParts, hebDayGematria, hebFullString, hebMonthName, hebMonthYearLabel, hebToGreg, hebYearGematria, hebYearGematriaFull, isLeapYear, langPreset, parseISO, resetGlobalConfig, resolveLang, resolveLocale, resultValue, sameHebMonthInYear, setGlobalConfig, splitDateTime, toISO };
 //# sourceMappingURL=index.js.map
 //# sourceMappingURL=index.js.map
