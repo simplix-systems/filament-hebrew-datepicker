@@ -21,6 +21,7 @@ return [
         'jumpNextYear' => 'Next year',
         'hebrewPreview' => 'Hebrew',
         'gregorianPreview' => 'Gregorian',
+        'openPicker' => 'Open the calendar',
         'presetToday' => 'Today',
         'presetYesterday' => 'Yesterday',
         'presetLast7Days' => 'Last 7 days',
@@ -31,5 +32,8 @@ return [
         'presetLastYear' => 'Last year',
         'presetCustom' => 'Custom',
         'weekdays' => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'],
+    ],
+    'validation' => [
+        'incomplete_range' => 'Choose both a start date and an end date.',
     ],
 ];

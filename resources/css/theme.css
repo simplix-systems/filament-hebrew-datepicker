@@ -75,3 +75,44 @@
     outline: 2px solid var(--primary-600, #4c5fd8);
     outline-offset: 1px;
 }
+
+/* The field itself. Plain CSS rather than Tailwind utilities: an app's stylesheet
+   only contains the utilities its own files use, unless it is told to scan this
+   package too. */
+.fi-hdp-box { position: relative; }
+.fi-hdp-box-icon { display: inline-block; }
+.fi-hdp-icon { width: 1.25rem; height: 1.25rem; }
+.fi-hdp-trigger { display: flex; align-items: center; color: var(--gray-400, #9ca3af); cursor: pointer; }
+.fi-hdp-trigger:hover { color: var(--gray-600, #4b5563); }
+.fi-hdp-trigger:disabled { cursor: default; pointer-events: none; }
+.dark .fi-hdp-trigger:hover { color: var(--gray-300, #d1d5db); }
+.fi-hebrew-date-picker .fi-hdp-input { padding-inline-end: 2.25rem; }
+.fi-hebrew-date-picker .fi-hdp-input[inputmode="none"]:not(:disabled) { cursor: pointer; }
+/* DD/MM/YYYY is typed left-to-right, but sits at the start edge like the other fields. */
+[dir="rtl"] .fi-hdp-input[dir="ltr"] { text-align: right; padding-inline: 2.25rem 0.75rem; }
+.fi-hdp-clear {
+    display: none; position: absolute; inset-block: 0; inset-inline-end: 0.625rem;
+    width: 1.25rem; height: 1.25rem; margin-block: auto;
+    align-items: center; justify-content: center; border-radius: 9999px;
+    color: var(--gray-400, #9ca3af); cursor: pointer; transition: color 75ms;
+}
+.fi-hdp-clear.is-shown { display: flex; }
+.fi-hdp-clear:hover { color: var(--gray-700, #374151); }
+.dark .fi-hdp-clear:hover { color: var(--gray-200, #e5e7eb); }
+.fi-hdp-clear svg { width: 0.875rem; height: 0.875rem; }
+.fi-hdp-icon-btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 2.25rem; height: 2.25rem; border-radius: 0.5rem; cursor: pointer;
+    color: var(--gray-400, #9ca3af);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--gray-950, #030712) 10%, transparent);
+}
+.dark .fi-hdp-icon-btn { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2); }
+.fi-hdp-icon-btn:hover, .fi-hdp-icon-btn.is-selected {
+    color: var(--primary-600, #4c5fd8); box-shadow: 0 0 0 1px var(--primary-600, #4c5fd8);
+}
+.dark .fi-hdp-icon-btn:hover, .dark .fi-hdp-icon-btn.is-selected {
+    color: var(--primary-400, #818cf8); box-shadow: 0 0 0 1px var(--primary-400, #818cf8);
+}
+.fi-hdp-icon-btn:disabled { pointer-events: none; opacity: 0.5; }
+.fi-hdp-inline { max-width: 100%; }
+.fi-hdp-hint { font-variant-numeric: tabular-nums; }

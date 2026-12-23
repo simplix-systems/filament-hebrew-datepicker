@@ -44,17 +44,9 @@ composer require simplix-systems/filament-hebrew-datepicker
 php artisan filament:assets   # publish the pre-built JS/CSS into public/
 ```
 
-**Tailwind (Filament v4 / custom theme):** so Tailwind doesn't purge the field's
-utility classes, register the package's Blade views as a content source in your
-theme's `app.css`:
-
-```css
-@source '../../../../vendor/simplix-systems/filament-hebrew-datepicker/resources/**/*.blade.php';
-```
-
-Then rebuild your theme (`npm run build`). If you use Filament's default theme
-(no custom `app.css`), you can skip this — `filament:assets` already ships the
-compiled CSS.
+No Tailwind setup is needed: the field ships its own compiled CSS, also for panels with
+a custom theme. (Up to 1.1 a `@source` line for this package was required; you can
+remove it.)
 
 That's it — **consumers don't run Node/npm**. The picker (JS + CSS) is shipped
 **pre-built** in `resources/dist/` (committed to the package), and the core
@@ -80,6 +72,9 @@ per-field (e.g. `->rounded(false)`) still wins for that field. To support a
 language other than `he`/`en`, copy `picker.php` into a new locale folder,
 translate the `labels`, and set that locale on the field with `->lang('xx')` (or
 via the app locale).
+
+**Language.** Without `lang()` the field follows the app's locale
+(`app()->getLocale()`). `->lang('auto')` follows the page's `lang` attribute instead.
 
 ## Maintaining (source of truth = the core npm package)
 
@@ -125,14 +120,28 @@ HebrewDatePicker::make('event_date')
     ->required();
 ```
 
-The stored value is an ISO string `"YYYY-MM-DD"` (or `"YYYY-MM-DDTHH:mm"` with `->time()`).
+The state is an ISO string `"YYYY-MM-DD"` (or `"YYYY-MM-DDTHH:mm"` with `->time()`) in
+the app's timezone, or `null` when nothing is chosen. The field can be filled with a
+string, a Carbon instance, or an attribute with a `date` / `datetime` cast.
+
+### Limits and validation
+
+```php
+HebrewDatePicker::make('event_date')
+    ->minDate(today())                      // a date object, a string, or a closure
+    ->maxDate(fn (Get $get) => $get('until'))
+    ->required();
+```
+
+The limits are enforced in the browser **and** on the server. The server also rejects
+text that isn't a date and a range with only one end; `required()` on a range needs both.
 
 ### Range
 
 ```php
 HebrewDatePicker::make('period')
     ->range();
-// state is an array: ['start' => '2026-06-01', 'end' => '2026-06-30']
+// state is an array: ['start' => '2026-06-01', 'end' => '2026-06-30'], or null when empty
 ```
 
 Cast it on the model, e.g. `protected $casts = ['period' => 'array'];`.
@@ -159,6 +168,7 @@ HebrewDatePicker::make('date')->inline();
 | `calendar(string)` | `'hebrew'` | Primary calendar tab. |
 | `range(bool)` | `false` | Start–end range (two calendars). |
 | `time(bool)` | `false` | Add a time picker. |
+| `seconds(bool)` | `false` | Also pick seconds (needs `time()`). |
 | `timeFormat(string)` | `'24'` | `'12'` / `'24'`. |
 | `timeStyle(string)` | `'native'` | `native` / `dropdown` / `stepper` / `clock`. |
 | `diaspora(bool)` | `false` | 2-day Yom Tov + Diaspora parashot. |
@@ -176,8 +186,17 @@ HebrewDatePicker::make('date')->inline();
 | `presets(bool)` | `false` | Range mode: quick-range sidebar (today, last 7/30 days, this/last month & year — Hebrew-calendar-aware on the Hebrew tab). |
 | `iconOnly(bool)` | `false` | Render just a calendar-icon button instead of a text field (trigger-only). |
 | `allowInput(bool)` | `true` | Allow free date typing in the field (Gregorian day, single). Off = click-to-open only. |
+| `openOnInputClick(bool)` | `true` | Gregorian field: off = only the calendar icon opens the picker. |
+| `minDate()` / `maxDate()` | – | Earliest / latest date: a string, a `DateTimeInterface` or a closure. |
+| `outsideDays(bool)` | `true` | Show the previous / next month's days, greyed. |
+| `showDateHint(bool)` | `false` | Show the date in the other calendar next to the label. |
+| `lang(string)` | app locale | `he` / `en` / your own translation / `auto` (the page's `lang`). |
 | `inline(bool)` | `false` | Render inline instead of a popup. |
 | `primaryColor(string)` | Filament primary | Override the accent color. |
 
 All methods accept a closure for [utility injection](https://filamentphp.com/docs/4.x/forms/custom-fields)
-(e.g. `->diaspora(fn (Get $get) =>
+(e.g. `->diaspora(fn (Get $get) => $get('abroad'))`).
+
+## License
+
+MIT. See [LICENSE.md](LICENSE.md).

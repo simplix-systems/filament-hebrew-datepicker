@@ -2,7 +2,41 @@
 
 All notable changes to `simplix-systems/filament-hebrew-datepicker` will be documented in this file.
 
-## Unreleased
+## 1.2.0 — 2026-12-23
+
+Bundles core 1.14.0, with all of its fixes: joined parashot, 17 Tammuz, the last day of
+Chanukah, typing, keyboard, narrow screens
+([changelog](https://github.com/simplix-systems/hebrew-date-picker/blob/main/CHANGELOG.md)).
+Checked on Filament 4.17 and 5.7.
+
+### Please check when upgrading
+- An empty field is now **`null`** instead of `''` (or a range with two empty ends), so it
+  can be saved to a nullable date column.
+- `minDate()` / `maxDate()` are now enforced on the server too. A value outside them, text
+  that isn't a date, or a range with only one end fails validation.
+- Without `lang()` the field follows the app's locale. It used to be Hebrew always.
+- If you published the view, publish it again.
+
+### Fixed
+- Values from a `date` / `datetime` cast (`2026-06-09T21:00:00.000000Z`) showed the day
+  before, or nothing. The state is now in the app's timezone.
+- `required()` accepted an empty range.
+- Changing the state from the server didn't update an open or inline picker.
+- Reactive `disabled()`, `minDate()` and other options kept their first value.
+- A `live()` range closed after the first click.
+- In a modal the popup opened behind the modal, and `Esc` closed both.
+- An inline field ignored `disabled()`.
+- Typing a new day dropped the time.
+- The error ring wasn't shown on the field.
+- With a custom theme, parts of the field were unstyled without an extra `@source` line.
+- The README was cut off in the middle of the options.
+
+### Added
+- `minDate()` / `maxDate()` accept date objects.
+- `->lang('auto')`, and the translation keys `openPicker` and
+  `validation.incomplete_range`.
+
+## 1.1.0 and earlier
 
 ### Fixed
 - **Release workflow tagging.** The `sync-core` release step scanned for
