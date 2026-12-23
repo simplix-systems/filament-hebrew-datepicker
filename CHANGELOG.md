@@ -15,6 +15,8 @@ Checked on Filament 4.17, 5.7 and 5.12.
 - `minDate()` / `maxDate()` are now enforced on the server too. A value outside them, text
   that isn't a date, or a range with only one end fails validation.
 - Without `lang()` the field follows the app's locale. It used to be Hebrew always.
+- A range is written to the state once, when both days are picked. The first click used
+  to write half a range. Closing after one click keeps the previous value.
 - If you published the view, publish it again.
 
 ### Fixed
@@ -23,7 +25,7 @@ Checked on Filament 4.17, 5.7 and 5.12.
 - `required()` accepted an empty range.
 - Changing the state from the server didn't update an open or inline picker.
 - Reactive `disabled()`, `minDate()` and other options kept their first value.
-- A `live()` range closed after the first click.
+- A `live()` range closed after the first click, and sent two requests.
 - In a modal the popup opened behind the modal, and `Esc` closed both.
 - An inline field ignored `disabled()`.
 - Typing a new day dropped the time.
@@ -33,7 +35,7 @@ Checked on Filament 4.17, 5.7 and 5.12.
 
 ### Added
 - `minDate()` / `maxDate()` accept date objects.
-- `->lang('auto')`, and the translation keys `openPicker` and
+- `->lang('auto')`, and the translation keys `openPicker`, `popupTitle` and
   `validation.incomplete_range`.
 
 ## 1.1.0 and earlier

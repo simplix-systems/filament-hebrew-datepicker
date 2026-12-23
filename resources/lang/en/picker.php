@@ -22,6 +22,7 @@ return [
         'hebrewPreview' => 'Hebrew',
         'gregorianPreview' => 'Gregorian',
         'openPicker' => 'Open the calendar',
+        'popupTitle' => 'Calendar',
         'presetToday' => 'Today',
         'presetYesterday' => 'Yesterday',
         'presetLast7Days' => 'Last 7 days',

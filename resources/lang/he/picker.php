@@ -22,6 +22,7 @@ return [
         'hebrewPreview' => 'עברי',
         'gregorianPreview' => 'לועזי',
         'openPicker' => 'פתיחת לוח השנה',
+        'popupTitle' => 'לוח שנה',
         'presetToday' => 'היום',
         'presetYesterday' => 'אתמול',
         'presetLast7Days' => '7 הימים האחרונים',

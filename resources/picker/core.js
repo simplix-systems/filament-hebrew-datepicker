@@ -18,6 +18,7 @@ var DEFAULT_LABELS = {
   hebrewPreview: "\u05E2\u05D1\u05E8\u05D9",
   gregorianPreview: "\u05DC\u05D5\u05E2\u05D6\u05D9",
   openPicker: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05DC\u05D5\u05D7 \u05D4\u05E9\u05E0\u05D4",
+  popupTitle: "\u05DC\u05D5\u05D7 \u05E9\u05E0\u05D4",
   presetToday: "\u05D4\u05D9\u05D5\u05DD",
   presetYesterday: "\u05D0\u05EA\u05DE\u05D5\u05DC",
   presetLast7Days: "7 \u05D4\u05D9\u05DE\u05D9\u05DD \u05D4\u05D0\u05D7\u05E8\u05D5\u05E0\u05D9\u05DD",
@@ -48,6 +49,7 @@ var DEFAULT_LABELS_EN = {
   hebrewPreview: "Hebrew",
   gregorianPreview: "Gregorian",
   openPicker: "Open the calendar",
+  popupTitle: "Calendar",
   presetToday: "Today",
   presetYesterday: "Yesterday",
   presetLast7Days: "Last 7 days",
@@ -83,6 +85,10 @@ function defaultSettings() {
     size: "md",
     compact: false,
     closeOnSelect: true,
+    rangeBehavior: "adjust",
+    emitPartial: false,
+    singleDayRange: false,
+    zIndex: null,
     locale: "he-IL"
   };
 }
@@ -670,6 +676,14 @@ function isOutOfRange(first, last, min, max) {
   const hi = splitDateTime(max).date;
   return !!lo && compareISO(last, lo) < 0 || !!hi && compareISO(first, hi) > 0;
 }
+function isBlocked(first, last, rules) {
+  var _a, _b;
+  if ((_a = rules.isDateDisabled) == null ? void 0 : _a.call(rules, first)) return true;
+  return !!((_b = rules.disabledDates) == null ? void 0 : _b.some((d) => {
+    const [from, to] = typeof d === "string" ? [d, d] : [d.start, d.end];
+    return compareISO(from, first) <= 0 && compareISO(last, to) <= 0;
+  }));
+}
 function compareISO(a, b) {
   if (a === b) return 0;
   if (!a) return -1;
@@ -774,6 +788,11 @@ var CalendarView = class {
     this.focus();
     this.root.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, cancelable: true }));
   }
+  /** Change options in place, keeping the visible month and the selection. */
+  update(options) {
+    Object.assign(this.opt, options);
+    this.render();
+  }
   /** Update the highlighted range without changing the visible month. */
   setRange(start, end) {
     this.opt.rangeStart = start;
@@ -838,7 +857,8 @@ var CalendarView = class {
   /** Keyboard: the cursor never leaves [min, max]. */
   step(d) {
     this.moveTo(this.clampToLimits(d));
-    if (this.gridView === this.baseView() && this.opt.markSelected !== false) {
+    const selects = this.gridView === this.baseView() && this.opt.markSelected !== false && !this.opt.readonly;
+    if (selects && this.canPick(toISO(this.greg))) {
       this.selected = this.getISO();
       this.render();
       if (this.opt.onChange) this.opt.onChange(this.selected);
@@ -854,8 +874,11 @@ var CalendarView = class {
     if (hi && compareISO(iso, hi) > 0) return clampToMin(parseISO(hi));
     return clampToMin(d);
   }
-  isDisabled(first, last = first) {
-    return isOutOfRange(first, last, this.opt.min, this.opt.max);
+  /** Whether a month / year cell is closed: it can't be picked, or — when it only
+   * leads to a finer view — it has no day inside [min, max]. */
+  isUnitDisabled(date, unit) {
+    if (this.opt.precision === unit) return !this.canPick(toISO(date));
+    return isOutOfRange(...this.span(date, unit), this.opt.min, this.opt.max);
   }
   span(d, unit) {
     return unitSpan(d, unit, this.opt.type);
@@ -897,7 +920,7 @@ var CalendarView = class {
     });
     cell.onclick = (e) => {
       e.stopPropagation();
-      if (this.isDisabled(iso)) return;
+      if (this.opt.readonly || !this.canPick(iso)) return;
       this.activate(iso, () => {
         this.moveTo(parseISO(iso));
         this.commit();
@@ -918,9 +941,9 @@ var CalendarView = class {
     this.lastClick = { iso, t: now };
     single();
   }
-  /** Pick what the cursor stands on, unless it lies outside [min, max]. */
+  /** Pick what the cursor stands on, if it may be picked. */
   commit() {
-    if (!this.canPick(toISO(this.greg))) return;
+    if (this.opt.readonly || !this.canPick(toISO(this.greg))) return;
     const iso = this.getISO();
     this.selected = iso;
     this.render();
@@ -1068,7 +1091,10 @@ var CalendarView = class {
       if (inMonth && this.opt.markSelected !== false && iso === this.selected) cell.classList.add("is-selected");
       if (iso === cursorISO) cell.classList.add("is-cursor");
       if (iso === todayISO) cell.classList.add("is-today");
-      if (this.isDisabled(iso)) cell.classList.add("is-disabled");
+      if (!this.canPick(iso)) {
+        cell.classList.add("is-disabled");
+        cell.setAttribute("aria-disabled", "true");
+      }
       const gematria = hebDayGematria(gregToHebParts(date).day);
       cell.innerHTML = greg ? `<span class="hdp-num">${date.getDate()}</span><span class="hdp-gem-sm">${gematria}</span>` : `<span class="hdp-gem">${gematria}</span><span class="hdp-num">${date.getDate()}</span>`;
       this.decorateDayCell(cell, date);
@@ -1151,7 +1177,7 @@ var CalendarView = class {
     const grid = el("div", "hdp-mygrid hdp-mygrid-m");
     const cells = greg ? gregMonthNames(this.opt.locale).map((n, i) => [n, makeGreg(year, i, this.greg.getDate())]) : getMonthsForYear(year, this.opt.locale).map((m) => [m.name, hebToGreg(year, m.num, this.heb.day)]);
     cells.forEach(([name, date]) => {
-      grid.appendChild(this.unitCell(name, date, "month", this.isDisabled(...this.span(date, "month"))));
+      grid.appendChild(this.unitCell(name, date, "month", this.isUnitDisabled(date, "month")));
     });
     this.root.appendChild(grid);
   }
@@ -1169,10 +1195,10 @@ var CalendarView = class {
       "PgDn"
     );
     const grid = el("div", "hdp-mygrid hdp-mygrid-y");
-    const limited = !!(this.opt.min || this.opt.max);
+    const limited = this.opt.precision === "year" || !!(this.opt.min || this.opt.max);
     for (let y = start; y < start + YEAR_BLOCK; y++) {
       const date = y < this.firstYear() ? null : this.yearsAway(y - this.cursorYear());
-      const disabled = !date || limited && this.isDisabled(...this.span(date, "year"));
+      const disabled = !date || limited && this.isUnitDisabled(date, "year");
       grid.appendChild(this.unitCell(this.yearText(y), date, "year", disabled));
     }
     this.root.appendChild(grid);
@@ -1317,7 +1343,7 @@ function isPickable(iso, opt) {
   const d = parseISO(iso);
   if (!d) return false;
   const [first, last] = opt.precision === "day" ? [iso, iso] : unitSpan(d, opt.precision, opt.type);
-  return !isOutOfRange(first, last, opt.min, opt.max);
+  return !isOutOfRange(first, last, opt.min, opt.max) && !isBlocked(first, last, opt);
 }
 function snapToPrecision(iso, precision, type) {
   const d = parseISO(iso);
@@ -1342,6 +1368,7 @@ function ensureTip(cell) {
   }
   const host = (_a = cell.closest("[popover], dialog")) != null ? _a : document.body;
   if (tipEl.parentElement !== host) host.appendChild(tipEl);
+  tipEl.style.setProperty("--hdp-z-index", getComputedStyle(cell).getPropertyValue("--hdp-z-index"));
   return tipEl;
 }
 function hideTip() {
@@ -1629,7 +1656,26 @@ function buildClockTime(p) {
   return wrap;
 }
 
+// src/core/value.ts
+function isoOf(v, time) {
+  if (!(v instanceof Date)) return v || "";
+  if (isNaN(v.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return toISO(v) + (time ? `T${p(v.getHours())}:${p(v.getMinutes())}:${p(v.getSeconds())}` : "");
+}
+function toISOValue(value, time) {
+  if (!value) return null;
+  if (typeof value === "string" || value instanceof Date) return isoOf(value, time) || null;
+  const range2 = { start: isoOf(value.start, time), end: isoOf(value.end, time) };
+  return range2.start || range2.end ? range2 : null;
+}
+function resultValue(r) {
+  if ("iso" in r) return r.iso || null;
+  return r.start || r.end ? { start: r.start, end: r.end } : null;
+}
+
 // src/core/picker.ts
+var same = (a, b) => !!a && a.join() === b.join();
 function toRGB(color) {
   const probe = document.createElement("span");
   probe.style.color = color;
@@ -1657,12 +1703,17 @@ function onPrimaryColor(color) {
 }
 var openOn = /* @__PURE__ */ new WeakMap();
 var returningFocusTo = null;
+var popupCount = 0;
 var TAB_STOPS = "button, input, select, [tabindex]";
 var MIN_POPUP_H = 300;
 var GAP = 6;
 var EDGE = 8;
 var DatePicker = class {
   constructor(options = {}) {
+    /** What the app knows the value to be: the last one it gave or was told of. */
+    this.known = ["", "", "", ""];
+    /** The last value this picker reported, until the app sets another. */
+    this.reported = null;
     this.views = [];
     this.startISO = "";
     this.endISO = "";
@@ -1680,15 +1731,18 @@ var DatePicker = class {
     this.lastFocusedCol = "start";
     /** The quick-range presets sidebar (range mode, `presets` option). */
     this.presetsEl = null;
+    this.presetsKey = "";
+    this.okButton = null;
+    this.todayButton = null;
     /** Popup: whether the panel sits above the anchor (decided once at open, then
      * reused while repositioning so the side never jitters mid-scroll). */
     this.placeAbove = false;
     /** Popup: how far the panel is pushed over the anchor when neither side has room. */
     this.overlap = 0;
     this.focusBack = null;
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B, _C;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B, _C, _D, _E, _F;
     const g = getGlobalConfig();
-    this.own = options;
+    this.own = { ...options };
     this.langOption = (_a = options.lang) != null ? _a : g.lang;
     this.lang = resolveLang(this.langOption);
     this.opt = {
@@ -1699,44 +1753,63 @@ var DatePicker = class {
       min: (_f = options.min) != null ? _f : null,
       max: (_g = options.max) != null ? _g : null,
       disabled: (_h = options.disabled) != null ? _h : false,
-      highlightShabbat: (_i = options.highlightShabbat) != null ? _i : g.highlightShabbat,
-      highlightHolidays: (_j = options.highlightHolidays) != null ? _j : g.highlightHolidays,
-      showParasha: (_k = options.showParasha) != null ? _k : g.showParasha,
-      showTooltips: (_l = options.showTooltips) != null ? _l : g.showTooltips,
-      outsideDays: (_m = options.outsideDays) != null ? _m : g.outsideDays,
-      diaspora: (_n = options.diaspora) != null ? _n : g.diaspora,
-      time: (_o = options.time) != null ? _o : g.time,
-      seconds: (_p = options.seconds) != null ? _p : g.seconds,
-      timeFormat: (_q = options.timeFormat) != null ? _q : g.timeFormat,
-      timeStyle: (_r = options.timeStyle) != null ? _r : g.timeStyle,
-      rounded: (_s = options.rounded) != null ? _s : g.rounded,
-      headerBorder: (_t = options.headerBorder) != null ? _t : g.headerBorder,
-      primaryColor: (_u = options.primaryColor) != null ? _u : g.primaryColor,
-      theme: (_v = options.theme) != null ? _v : "light",
-      size: (_w = options.size) != null ? _w : g.size,
-      compact: (_x = options.compact) != null ? _x : g.compact,
-      closeOnSelect: (_y = options.closeOnSelect) != null ? _y : g.closeOnSelect,
-      presets: (_z = options.presets) != null ? _z : false,
-      keepAnchorVisible: (_A = options.keepAnchorVisible) != null ? _A : false,
-      autoFocus: (_B = options.autoFocus) != null ? _B : true,
+      readonly: (_i = options.readonly) != null ? _i : false,
+      highlightShabbat: (_j = options.highlightShabbat) != null ? _j : g.highlightShabbat,
+      highlightHolidays: (_k = options.highlightHolidays) != null ? _k : g.highlightHolidays,
+      showParasha: (_l = options.showParasha) != null ? _l : g.showParasha,
+      showTooltips: (_m = options.showTooltips) != null ? _m : g.showTooltips,
+      outsideDays: (_n = options.outsideDays) != null ? _n : g.outsideDays,
+      diaspora: (_o = options.diaspora) != null ? _o : g.diaspora,
+      time: (_p = options.time) != null ? _p : g.time,
+      seconds: (_q = options.seconds) != null ? _q : g.seconds,
+      timeFormat: (_r = options.timeFormat) != null ? _r : g.timeFormat,
+      timeStyle: (_s = options.timeStyle) != null ? _s : g.timeStyle,
+      rounded: (_t = options.rounded) != null ? _t : g.rounded,
+      headerBorder: (_u = options.headerBorder) != null ? _u : g.headerBorder,
+      primaryColor: (_v = options.primaryColor) != null ? _v : g.primaryColor,
+      theme: (_w = options.theme) != null ? _w : "light",
+      size: (_x = options.size) != null ? _x : g.size,
+      compact: (_y = options.compact) != null ? _y : g.compact,
+      closeOnSelect: (_z = options.closeOnSelect) != null ? _z : g.closeOnSelect,
+      presets: (_A = options.presets) != null ? _A : false,
+      rangeBehavior: (_B = options.rangeBehavior) != null ? _B : g.rangeBehavior,
+      emitPartial: (_C = options.emitPartial) != null ? _C : g.emitPartial,
+      singleDayRange: (_D = options.singleDayRange) != null ? _D : g.singleDayRange,
+      keepAnchorVisible: (_E = options.keepAnchorVisible) != null ? _E : false,
+      autoFocus: (_F = options.autoFocus) != null ? _F : true,
       labels: resolveLabels(this.lang, options.labels),
       locale: resolveLocale(this.lang, options.locale),
       onSelect: options.onSelect,
+      onRangeStart: options.onRangeStart,
+      onClear: options.onClear,
+      onOpen: options.onOpen,
       onClose: options.onClose
     };
     this.type = this.opt.calendar;
-    this.readValue((_C = options.value) != null ? _C : null);
+    this.datesKey = JSON.stringify(options.disabledDates);
+    this.shownRule = options.isDateDisabled;
+    this.known = this.parseValue(options.value);
+    this.load(this.known);
   }
-  /** Load a value into the endpoints + times. */
-  readValue(value) {
+  // ===== Value state =====
+  /** A value as endpoints + times. */
+  parseValue(given) {
+    const value = toISOValue(given, this.opt.time);
     const [start, end] = value && typeof value === "object" ? [value.start, value.end] : [value, ""];
     const time = (t) => (t || "00:00:00").slice(0, this.opt.seconds ? 8 : 5);
     const a = splitDateTime(start);
     const b = splitDateTime(end);
-    this.startISO = a.date;
-    this.startTime = time(a.time);
-    this.endISO = b.date;
-    this.endTime = time(b.time);
+    return [a.date, time(a.time), b.date, time(b.time)];
+  }
+  load([startISO, startTime, endISO, endTime]) {
+    Object.assign(this, { startISO, startTime, endISO, endTime });
+  }
+  snapshot() {
+    return [this.startISO, this.startTime, this.endISO, this.endTime];
+  }
+  /** Range mode: one end is picked, the other isn't yet. */
+  get isHalf() {
+    return this.opt.mode === "range" && !this.startISO !== !this.endISO;
   }
   // ===== Mounting =====
   /** Render inline into a container element. Returns this. */
@@ -1765,10 +1838,15 @@ var DatePicker = class {
   get opened() {
     return this.isOpen;
   }
+  /** `id` of the panel ('' before it is built). */
+  get panelId() {
+    var _a, _b;
+    return (_b = (_a = this.panel) == null ? void 0 : _a.id) != null ? _b : "";
+  }
   /** Open as a popup anchored to `anchor`. Returns this. */
   open(anchor) {
-    var _a, _b;
-    if (this.opt.disabled || anchor === returningFocusTo) return this;
+    var _a, _b, _c, _d;
+    if (this.opt.disabled || this.opt.readonly || anchor === returningFocusTo) return this;
     this.close();
     (_a = openOn.get(anchor)) == null ? void 0 : _a.close();
     this.opt.inline = false;
@@ -1819,6 +1897,7 @@ var DatePicker = class {
     }, true);
     this.focusBack = opener && anchor.contains(opener) ? opener : anchor.matches(TAB_STOPS) ? anchor : (_b = anchor.querySelector("input")) != null ? _b : anchor.querySelector(TAB_STOPS);
     if (this.opt.autoFocus) this.focus();
+    (_d = (_c = this.opt).onOpen) == null ? void 0 : _d.call(_c);
     return this;
   }
   /** Move keyboard focus into the calendar grid. */
@@ -1835,15 +1914,25 @@ var DatePicker = class {
    * a focus trap), so the panel goes INSIDE the dialog — as a popover, which
    * keeps the dialog's own overflow / transforms from clipping it. */
   attachPopup(anchor) {
-    var _a, _b;
+    var _a;
     const popover = typeof this.panel.showPopover === "function";
     const modal = anchor.closest(popover ? 'dialog[open], [aria-modal="true"]' : "dialog[open]");
-    const parent = (_b = (_a = this.own.appendTo) != null ? _a : modal) != null ? _b : document.body;
+    const given = this.own.appendTo;
+    const place = typeof given === "string" ? document.querySelector(given) : given;
+    const parent = (_a = place != null ? place : modal) != null ? _a : document.body;
+    this.applyZIndex();
     parent.appendChild(this.panel);
-    if (parent !== document.body && popover) {
+    if (parent !== document.body && popover && (modal || this.zIndex === null)) {
       this.panel.setAttribute("popover", "manual");
       this.panel.showPopover();
     }
+  }
+  get zIndex() {
+    var _a;
+    return (_a = this.own.zIndex) != null ? _a : getGlobalConfig().zIndex;
+  }
+  applyZIndex() {
+    this.panel.style.setProperty("--hdp-z-index", this.zIndex === null ? "" : String(this.zIndex));
   }
   /** Whether this Tab press moves past the panel's first / last control. */
   leavesPanel(e) {
@@ -1857,6 +1946,12 @@ var DatePicker = class {
   /** Close the popup (a no-op when it isn't open). */
   close(reason = "api") {
     if (!this.isOpen) return;
+    const { singleDayRange, disabled, readonly } = this.opt;
+    if (singleDayRange && reason !== "escape" && !disabled && !readonly) {
+      this.completeRange();
+      if (!this.isOpen) return;
+    }
+    this.load(this.known);
     const hadFocus = this.panel.contains(document.activeElement);
     this.teardown();
     this.panel.remove();
@@ -1950,21 +2045,57 @@ var DatePicker = class {
     this.panel.classList.toggle("hdp-disabled", this.opt.disabled);
     this.panel.toggleAttribute("inert", this.opt.disabled);
   }
+  /** Make the picker read-only (or not) at runtime. Closes an open popup. */
+  setReadonly(readonly) {
+    if (readonly === this.opt.readonly) return;
+    this.opt.readonly = readonly;
+    if (readonly) this.close();
+    if (!this.panel) return;
+    this.panel.classList.toggle("hdp-readonly", readonly);
+    this.renderPanel();
+  }
+  /**
+   * Change some options in place: `presets`, `disabledDates`, `isDateDisabled`,
+   * `appendTo`, `zIndex`, `disabled` and `readonly`. An open popup stays open, on
+   * the month it shows.
+   */
+  update(options) {
+    var _a;
+    if ("disabled" in options && !!options.disabled !== this.opt.disabled) this.setDisabled(!!options.disabled);
+    if ("readonly" in options) this.setReadonly(!!options.readonly);
+    Object.assign(this.own, options);
+    this.opt.presets = (_a = this.own.presets) != null ? _a : false;
+    if (!this.panel) return;
+    if (!this.opt.inline) this.applyZIndex();
+    const { disabledDates, isDateDisabled } = this.own;
+    const datesKey = JSON.stringify(disabledDates);
+    if (datesKey !== this.datesKey || isDateDisabled !== this.shownRule) {
+      this.datesKey = datesKey;
+      this.shownRule = isDateDisabled;
+      this.views.forEach((v) => v.update({ disabledDates, isDateDisabled }));
+    }
+    this.refreshPresets();
+    this.refreshActions();
+  }
   getValue() {
     return this.result();
   }
   /**
    * Programmatically set the picker's value while it stays open, WITHOUT
    * reopening or stealing focus (so it can mirror an external input the user is
-   * typing into). Accepts an ISO date/datetime, a {start,end} range, or null to
-   * clear. Does not emit `onSelect`. Setting the value it already has changes
-   * nothing — in particular the visible month stays put.
+   * typing into). Accepts an ISO date/datetime or a Date, a {start,end} range, or
+   * null to clear. Does not emit `onSelect`. Setting the value it already has
+   * changes nothing — the visible month stays put, and so does a range that is
+   * only half picked.
    */
   setValue(value) {
-    const snapshot = () => [this.startISO, this.startTime, this.endISO, this.endTime].join();
-    const before = snapshot();
-    this.readValue(value);
-    if (snapshot() !== before) this.showValue();
+    const next = this.parseValue(value);
+    const clears = !next[0] && !next[2] && !same(this.snapshot(), next);
+    if (same(this.known, next) && !clears) return;
+    this.known = next;
+    this.reported = null;
+    this.load(next);
+    this.showValue();
   }
   /** Show the current value in the calendars and time controls. */
   showValue() {
@@ -1980,8 +2111,11 @@ var DatePicker = class {
   buildPanel() {
     this.panel = document.createElement("div");
     this.panel.className = "hdp" + (this.opt.inline ? " hdp-inline" : " hdp-popup") + " hdp-size-" + this.opt.size + (this.opt.compact ? " hdp-compact" : "") + (this.opt.rounded ? " hdp-rounded" : "") + (this.opt.headerBorder ? "" : " hdp-head-plain") + (this.opt.theme === "dark" ? " hdp-dark" : "") + (this.opt.theme === "auto" ? " hdp-theme-auto" : "");
+    this.panel.id = `hdp-panel-${++popupCount}`;
+    if (!this.opt.inline) this.panel.setAttribute("role", "dialog");
     this.applyDir();
     this.applyDisabled();
+    this.panel.classList.toggle("hdp-readonly", this.opt.readonly);
     ["click", "mousedown", "keydown", "input", "change"].forEach(
       (type) => this.panel.addEventListener(type, (e) => {
         if (!this.opt.disabled) return;
@@ -2000,6 +2134,7 @@ var DatePicker = class {
   }
   renderPanel() {
     this.panel.innerHTML = "";
+    if (!this.opt.inline) this.panel.setAttribute("aria-label", this.opt.labels.popupTitle);
     this.views.forEach((v) => v.destroy());
     this.views = [];
     this.timeRefreshers = [];
@@ -2024,9 +2159,9 @@ var DatePicker = class {
     this.panel.appendChild(body);
     this.presetsEl = null;
     if (this.opt.mode === "range") {
-      if (this.opt.presets) body.appendChild(this.buildPresets());
       body.appendChild(this.buildRangeColumn("start"));
       body.appendChild(this.buildRangeColumn("end"));
+      this.refreshPresets();
     } else {
       const col = document.createElement("div");
       col.className = "hdp-col";
@@ -2034,8 +2169,8 @@ var DatePicker = class {
       col.appendChild(grid);
       this.views.push(this.makeView(grid, (iso) => {
         this.startISO = iso;
-        if (!this.opt.time && this.opt.closeOnSelect) this.commitClose();
-        else this.emit();
+        this.emit();
+        if (!this.opt.time && this.opt.closeOnSelect) this.close("select");
       }, {
         value: this.startISO || null,
         // Arrow keys move the selection; it is committed by Enter or OK.
@@ -2049,13 +2184,13 @@ var DatePicker = class {
       if (this.opt.time) {
         this.addTimeControl(col, () => this.startTime, (t) => {
           this.startTime = t;
-          this.emit();
+          this.emitTime();
         });
       }
       body.appendChild(col);
     }
     this.panel.appendChild(this.buildActions());
-    this.updateRangeHint();
+    this.refreshActions();
   }
   // ===== Quick-range presets (range mode) =====
   /** Resolve the preset list (custom array or the built-ins) to static ranges,
@@ -2066,19 +2201,51 @@ var DatePicker = class {
     const lo = splitDateTime(min).date;
     const hi = splitDateTime(max).date;
     return list.map((p) => {
-      const r = typeof p.range === "function" ? p.range(this.type) : p.range;
-      const disabled = isOutOfRange(r.start, r.end, min, max);
-      return {
-        label: p.label,
-        start: !disabled && lo && compareISO(r.start, lo) < 0 ? lo : r.start,
-        end: !disabled && hi && compareISO(r.end, hi) > 0 ? hi : r.end,
-        disabled
-      };
+      let { start, end } = typeof p.range === "function" ? p.range(this.type) : p.range;
+      let disabled = isOutOfRange(start, end, min, max);
+      if (!disabled) {
+        if (lo && compareISO(start, lo) < 0) start = lo;
+        if (hi && compareISO(end, hi) > 0) end = hi;
+        const free = this.cutBlockedEnds(start, end);
+        if (free) [start, end] = free;
+        else disabled = true;
+      }
+      return { label: p.label, start, end, disabled: disabled || this.opt.readonly };
     });
   }
-  buildPresets() {
+  /** Move the ends of a range inward past blocked days; null when all are blocked. */
+  cutBlockedEnds(start, end) {
+    if (this.opt.precision !== "day" || !(this.own.disabledDates || this.own.isDateDisabled)) return [start, end];
+    const free = (iso) => this.canPick(iso);
+    while (compareISO(start, end) <= 0 && !free(start)) start = toISO(shiftDays(parseISO(start), 1));
+    while (compareISO(start, end) <= 0 && !free(end)) end = toISO(shiftDays(parseISO(end), -1));
+    return compareISO(start, end) <= 0 ? [start, end] : null;
+  }
+  canPick(iso) {
+    const { min, max, precision } = this.opt;
+    const { disabledDates, isDateDisabled } = this.own;
+    return isPickable(iso, { type: this.type, precision, min, max, disabledDates, isDateDisabled });
+  }
+  /** Show the presets sidebar as the options (and today's date) have it now. An
+   * unchanged list is left alone, so a hover or focus in it survives. */
+  refreshPresets() {
+    var _a;
+    if (this.opt.mode !== "range") return;
+    const list = this.opt.presets ? this.resolvedPresets() : null;
+    const key = JSON.stringify(list);
+    if (this.presetsEl && key === this.presetsKey) return;
+    this.presetsKey = key;
+    (_a = this.presetsEl) == null ? void 0 : _a.remove();
+    this.presetsEl = null;
+    if (!list) return;
+    this.presetsEl = this.buildPresets(list);
+    this.panel.querySelector(".hdp-body").prepend(this.presetsEl);
+    this.updatePresetActive();
+  }
+  buildPresets(presets) {
     const wrap = ce2("div", "hdp-presets");
-    this.resolvedPresets().forEach((p) => {
+    const list = wrap.appendChild(ce2("div", "hdp-presets-list"));
+    presets.forEach((p) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "hdp-preset";
@@ -2091,7 +2258,7 @@ var DatePicker = class {
         e.stopPropagation();
         this.applyPreset(p.start, p.end);
       };
-      wrap.appendChild(b);
+      list.appendChild(b);
     });
     const custom = document.createElement("button");
     custom.type = "button";
@@ -2102,9 +2269,7 @@ var DatePicker = class {
       e.stopPropagation();
       (_a = this.views[0]) == null ? void 0 : _a.focus();
     };
-    wrap.appendChild(custom);
-    this.presetsEl = wrap;
-    this.updatePresetActive();
+    list.appendChild(custom);
     return wrap;
   }
   applyPreset(start, end) {
@@ -2163,10 +2328,10 @@ var DatePicker = class {
       const getT = which === "start" ? () => this.startTime : () => this.endTime;
       const setT = which === "start" ? (t) => {
         this.startTime = t;
-        this.emit();
+        this.emitTime();
       } : (t) => {
         this.endTime = t;
-        this.emit();
+        this.emitTime();
       };
       this.addTimeControl(col, getT, setT);
     }
@@ -2176,17 +2341,20 @@ var DatePicker = class {
   //  1) BEFORE a full range exists — a click *sequence*: the first click sets
   //     the start, the second sets the end. This works within a single calendar
   //     (click day A then day B in the same grid) or across both.
-  //  2) AFTER a full range exists — *column-aware* adjustment: a click in the
-  //     start calendar moves the START (keeping the end), a click in the end
-  //     calendar moves the END (keeping the start). So clicking inside an
-  //     existing range shrinks it from that side instead of wiping it.
+  //  2) AFTER a full range exists, by `rangeBehavior`:
+  //     'adjust'  — *column-aware*: a click in the start calendar moves the START
+  //                 (keeping the end), a click in the end calendar moves the END.
+  //                 So clicking inside an existing range shrinks it from that side
+  //                 instead of wiping it.
+  //     'restart' — the click is the first one of a new range.
   // Endpoints are normalised so start ≤ end.
   onRangeClick(iso, which) {
+    var _a, _b;
     const complete = !!this.startISO && !!this.endISO;
-    if (!complete) {
-      if (!this.startISO) this.startISO = iso;
-      else this.endISO = iso;
-    } else if (which === "start") {
+    if (complete && this.opt.rangeBehavior === "restart") {
+      this.startISO = iso;
+      this.endISO = "";
+    } else if (complete ? which === "start" : !this.startISO) {
       this.startISO = iso;
     } else {
       this.endISO = iso;
@@ -2197,21 +2365,21 @@ var DatePicker = class {
       this.endISO = t;
     }
     this.refreshRange();
-    const done = !!this.startISO && !!this.endISO;
-    if (done && !this.opt.time && this.opt.closeOnSelect) this.commitClose();
-    else this.emit();
+    if (this.isHalf) (_b = (_a = this.opt).onRangeStart) == null ? void 0 : _b.call(_a, this.combine(this.startISO, this.startTime));
+    this.emit();
+    if (!this.isHalf && !this.opt.time && this.opt.closeOnSelect) this.close("select");
   }
   onRangeDbl(iso) {
     this.startISO = iso;
     this.endISO = iso;
     this.refreshRange();
-    this.commitClose();
+    this.confirm();
   }
   // Single mode: double-clicking a day picks it and closes the popup, even when
   // closeOnSelect is false or a time picker is shown.
   onSingleDbl(iso) {
     this.startISO = iso;
-    this.commitClose();
+    this.confirm();
   }
   // For highlighting: when only one endpoint is chosen, that endpoint is the
   // range start and the end is null (so the views know we're mid-pick and can
@@ -2226,7 +2394,7 @@ var DatePicker = class {
   refreshRange() {
     const [lo, hi] = this.rangeForDisplay();
     this.views.forEach((v) => v.setRange(lo, hi));
-    this.updateRangeHint();
+    this.refreshActions();
     this.updatePresetActive();
   }
   // Show the prospective range (start → hovered) on BOTH calendars while the
@@ -2265,6 +2433,9 @@ var DatePicker = class {
       diaspora: this.opt.diaspora,
       min: this.opt.min,
       max: this.opt.max,
+      disabledDates: this.own.disabledDates,
+      isDateDisabled: this.own.isDateDisabled,
+      readonly: this.opt.readonly,
       onPick,
       ...viewOpts
     });
@@ -2284,10 +2455,15 @@ var DatePicker = class {
   }
   /** Append a time control that can be rebuilt when the value changes from outside. */
   addTimeControl(col, get, set) {
-    let node = this.buildTimeControl(get, set);
+    const build = () => {
+      const el2 = this.buildTimeControl(get, set);
+      el2.toggleAttribute("inert", this.opt.readonly);
+      return el2;
+    };
+    let node = build();
     col.appendChild(node);
     this.timeRefreshers.push(() => {
-      const fresh = this.buildTimeControl(get, set);
+      const fresh = build();
       node.replaceWith(fresh);
       node = fresh;
     });
@@ -2383,16 +2559,22 @@ var DatePicker = class {
     actions.className = "hdp-actions";
     const L = this.opt.labels;
     const clear = btn("hdp-btn hdp-btn-ghost", L.clear, () => {
-      this.readValue(null);
+      var _a, _b;
+      const had = this.known[0] || this.known[2];
+      this.load(this.parseValue(null));
       this.showValue();
-      this.commitClose();
+      if (had) {
+        this.emit();
+        (_b = (_a = this.opt).onClear) == null ? void 0 : _b.call(_a);
+      }
+      this.close("select");
     });
     const today = btn("hdp-btn hdp-btn-ghost", L.today, () => {
       var _a, _b;
       const iso = snapToPrecision(toISO(/* @__PURE__ */ new Date()), this.opt.precision, this.type);
       if (this.opt.mode === "range") {
         const complete = !!this.startISO && !!this.endISO;
-        const which = !complete ? this.startISO ? "end" : "start" : this.lastFocusedCol;
+        const which = !complete ? this.startISO ? "end" : "start" : this.opt.rangeBehavior === "restart" ? "start" : this.lastFocusedCol;
         const viewIdx = which === "start" ? 0 : this.views.length - 1;
         (_a = this.views[viewIdx]) == null ? void 0 : _a.setValue(iso);
         this.onRangeClick(iso, which);
@@ -2402,9 +2584,11 @@ var DatePicker = class {
         this.emit();
       }
     });
-    today.disabled = !this.views[0].canPick(toISO(/* @__PURE__ */ new Date()));
-    const ok = btn("hdp-btn hdp-btn-primary", L.confirm, () => this.commitClose());
+    const ok = btn("hdp-btn hdp-btn-primary", L.confirm, () => this.confirm());
     if (this.opt.showTooltips) ok.title = `${L.confirm} (Enter)`;
+    clear.disabled = this.opt.readonly;
+    this.okButton = ok;
+    this.todayButton = today;
     actions.appendChild(clear);
     actions.appendChild(today);
     const spacer = document.createElement("div");
@@ -2418,11 +2602,15 @@ var DatePicker = class {
     actions.appendChild(ok);
     return actions;
   }
-  updateRangeHint() {
-    var _a;
-    const hint = (_a = this.panel) == null ? void 0 : _a.querySelector(".hdp-range-hint");
+  /** What the action bar shows for the current value and options. */
+  refreshActions() {
+    const { readonly, emitPartial, singleDayRange } = this.opt;
+    if (this.todayButton) this.todayButton.disabled = readonly || !this.canPick(toISO(/* @__PURE__ */ new Date()));
+    if (this.okButton) this.okButton.disabled = readonly || this.isHalf && !emitPartial && !singleDayRange;
+    const hint = this.panel.querySelector(".hdp-range-hint");
     if (!hint) return;
-    hint.textContent = this.startISO && this.endISO ? this.rangeText(...this.sortedRange()) : "";
+    if (this.isHalf) hint.textContent = this.rangeText(this.startISO || this.endISO, "\u2026");
+    else hint.textContent = this.startISO ? this.rangeText(...this.sortedRange()) : "";
   }
   /** "start → end", with the arrow pointing along the reading direction. */
   rangeText(a, b) {
@@ -2449,21 +2637,35 @@ var DatePicker = class {
     }
     return { iso: this.combine(this.startISO, this.startTime), type: this.type };
   }
+  /** Report the value. Half a range is reported only with `emitPartial`. */
   emit() {
-    if (this.opt.onSelect) this.opt.onSelect(this.result());
+    var _a, _b;
+    if (this.isHalf && !this.opt.emitPartial) return;
+    this.known = this.reported = this.snapshot();
+    (_b = (_a = this.opt).onSelect) == null ? void 0 : _b.call(_a, this.result());
   }
-  commitClose() {
+  /** A time was chosen; without a date there is nothing to report yet. */
+  emitTime() {
+    if (this.startISO || this.endISO) this.emit();
+  }
+  /** `singleDayRange`: take the only day picked as both ends. */
+  completeRange() {
+    if (!this.isHalf) return;
+    this.startISO = this.endISO = this.startISO || this.endISO;
+    this.refreshRange();
     this.emit();
+  }
+  /** OK / double-click: report the value, unless that was just done, and close. */
+  confirm() {
+    if (this.opt.singleDayRange) this.completeRange();
+    if (!same(this.reported, this.snapshot())) this.emit();
     this.close("select");
   }
+  /** What the end calendar opens on: the month after `base` in the active calendar. */
   nextMonthISO(base) {
     var _a;
-    const d = (_a = parseISO(base)) != null ? _a : /* @__PURE__ */ new Date();
-    const day = d.getDate();
-    const nd = new Date(d.getFullYear(), d.getMonth() + 1, 1);
-    const lastD = new Date(nd.getFullYear(), nd.getMonth() + 1, 0).getDate();
-    nd.setDate(Math.min(day, lastD));
-    return toISO(nd);
+    const [, last] = unitSpan((_a = parseISO(base)) != null ? _a : /* @__PURE__ */ new Date(), "month", this.type);
+    return toISO(shiftDays(parseISO(last), 1));
   }
   // ===== Popup positioning =====
   // The panel is fixed-positioned and re-placed on every scroll/resize, tracking
@@ -2508,12 +2710,12 @@ var DatePicker = class {
     style.top = top + "px";
     style.left = left + "px";
   }
-  /** How far the page can still scroll toward the side the panel is on. */
+  /** How far the page can still scroll to reveal a panel that sticks out. */
   pageScrollRoom() {
     const doc = document.documentElement;
     const locked = [doc, document.body].some((el2) => getComputedStyle(el2).overflowY === "hidden");
-    if (locked || this.panel.parentElement !== document.body) return 0;
-    return this.placeAbove ? window.scrollY : doc.scrollHeight - window.innerHeight - window.scrollY;
+    if (locked || this.placeAbove || this.panel.parentElement !== document.body) return 0;
+    return doc.scrollHeight - window.innerHeight - window.scrollY;
   }
 };
 function startOfToday() {
@@ -2521,7 +2723,9 @@ function startOfToday() {
   return new Date(n.getFullYear(), n.getMonth(), n.getDate());
 }
 function shiftDays(d, n) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const out = new Date(d);
+  out.setDate(out.getDate() + n);
+  return out;
 }
 function hebSameDayLastYear() {
   const t = startOfToday();
@@ -2748,10 +2952,10 @@ function parseDateText(text) {
   if (!date || +(m[4] || 0) > 23 || +(m[5] || 0) > 59 || +(m[6] || 0) > 59) return null;
   return { date, time: m[4] ? `${m[4].padStart(2, "0")}:${m[5]}:${m[6] || "00"}` : "" };
 }
-function formatValue(value, opt) {
+function formatValue(given, opt) {
+  const value = toISOValue(given, !!opt.time);
   if (!value) return "";
   if (typeof value === "object") {
-    if (!value.start && !value.end) return "";
     return `${formatValue(value.start, opt)} \u2013 ${formatValue(value.end, opt)}`;
   }
   const { date, time } = splitDateTime(value);
@@ -2777,9 +2981,12 @@ var DateInput = class {
     this.built = null;
     this.picker = null;
     this.disposers = [];
-    var _a;
+    /** Attributes set on the field from the options, to remove them again. */
+    this.attrs = [];
+    /** The field's classes without the ones from `inputAttrs`. */
+    this.baseClass = "";
     this.opt = opt;
-    this.value = (_a = opt.value) != null ? _a : null;
+    this.value = toISOValue(opt.value, this.setting("time"));
     this.isRange = opt.mode === "range";
     this.iconOnly = opt.iconOnly === true;
     const gregDisplay = this.setting("displayCalendar") === "gregorian";
@@ -2808,7 +3015,7 @@ var DateInput = class {
   }
   /** Drive a field whose elements already exist in the page. */
   attach(els) {
-    var _a;
+    var _a, _b, _c;
     this.els = els;
     const { input, trigger, clear } = els;
     if (trigger) {
@@ -2830,14 +3037,14 @@ var DateInput = class {
     if (((_a = this.opt.lang) != null ? _a : getGlobalConfig().lang) === "auto") {
       this.disposers.push(watchPageLang(() => this.refresh()));
     }
-    this.applyDisabled();
+    this.baseClass = (_c = (_b = this.fieldEl()) == null ? void 0 : _b.getAttribute("class")) != null ? _c : "";
+    this.applyField();
+    this.setExpanded(false);
     this.refresh();
     return this;
   }
   attachInput(input) {
-    if (this.opt.placeholder !== void 0) input.placeholder = this.opt.placeholder;
-    input.autocomplete = "off";
-    input.setAttribute("aria-haspopup", "dialog");
+    input.setAttribute("role", "combobox");
     input.inputMode = this.editable ? "numeric" : "none";
     if (this.editable) input.dir = "ltr";
     if (this.openByInputClick) {
@@ -2846,6 +3053,7 @@ var DateInput = class {
     }
     this.on(input, "paste", (e) => {
       var _a;
+      if (this.opt.readonly) return;
       const pasted = this.parsePasted(((_a = e.clipboardData) == null ? void 0 : _a.getData("text")) || "");
       if (!pasted) return;
       e.preventDefault();
@@ -2881,7 +3089,7 @@ var DateInput = class {
    * the value it already has leaves the field and an open calendar untouched. */
   setValue(v) {
     var _a;
-    const next = v != null ? v : null;
+    const next = toISOValue(v, this.setting("time"));
     if (JSON.stringify(next) === JSON.stringify(this.value)) return;
     this.value = next;
     this.refresh();
@@ -2892,10 +3100,26 @@ var DateInput = class {
   }
   /** Enable / disable the field at runtime. */
   setDisabled(disabled) {
-    this.opt = { ...this.opt, disabled };
-    if (disabled) this.close();
-    this.applyDisabled();
-    this.refresh();
+    this.update({ disabled });
+  }
+  /** Make the field read-only (or not) at runtime. */
+  setReadonly(readonly) {
+    this.update({ readonly });
+  }
+  /**
+   * Change some options in place, without closing an open popup or losing typed
+   * text: the field's own attributes (`placeholder`, `name`, `id`, `required`,
+   * `inputAttrs`…) and what `DatePicker.update()` takes. `disabled` / `readonly`
+   * do close the popup.
+   */
+  update(options) {
+    var _a;
+    const { disabled, readonly } = this.opt;
+    this.opt = { ...this.opt, ...options };
+    (_a = this.picker) == null ? void 0 : _a.update(options);
+    this.applyField();
+    if (!!disabled !== !!this.opt.disabled || !!readonly !== !!this.opt.readonly) this.refresh();
+    else this.refreshNames();
   }
   destroy() {
     var _a, _b;
@@ -2909,7 +3133,8 @@ var DateInput = class {
   }
   /** Open the calendar popup (focus stays where it is). */
   open() {
-    if (this.picker || !this.els || this.opt.disabled) return;
+    var _a, _b;
+    if (this.picker || !this.els || this.opt.disabled || this.opt.readonly) return;
     const picker = new DatePicker({
       ...this.opt,
       inline: false,
@@ -2917,20 +3142,26 @@ var DateInput = class {
       autoFocus: false,
       // Typeable field: keep the input itself in view.
       keepAnchorVisible: this.editable,
+      onOpen: void 0,
+      // called below, once this field knows its popup
       onClose: (reason) => {
-        var _a, _b;
+        var _a2, _b2;
         this.picker = null;
-        (_b = (_a = this.opt).onClose) == null ? void 0 : _b.call(_a, reason);
+        this.setExpanded(false);
+        (_b2 = (_a2 = this.opt).onClose) == null ? void 0 : _b2.call(_a2, reason);
       },
       onSelect: (r) => {
-        var _a, _b;
-        this.value = "iso" in r ? r.iso : { start: r.start, end: r.end };
+        var _a2, _b2;
+        this.value = resultValue(r);
         this.refresh();
-        (_b = (_a = this.opt).onSelect) == null ? void 0 : _b.call(_a, r);
+        (_b2 = (_a2 = this.opt).onSelect) == null ? void 0 : _b2.call(_a2, r);
       }
     });
     picker.open(this.els.anchor);
-    if (picker.opened) this.picker = picker;
+    if (!picker.opened) return;
+    this.picker = picker;
+    this.setExpanded(true, picker.panelId);
+    (_b = (_a = this.opt).onOpen) == null ? void 0 : _b.call(_a);
   }
   close() {
     var _a;
@@ -2951,13 +3182,43 @@ var DateInput = class {
     var _a;
     return (_a = this.opt.precision) != null ? _a : "day";
   }
-  applyDisabled() {
-    var _a, _b;
-    const off = !!this.opt.disabled;
+  /** Put the field's own options on its element: the input, or the icon button. */
+  applyField() {
+    var _a, _b, _c;
     const { input, trigger } = (_a = this.els) != null ? _a : {};
-    if (input) input.disabled = off;
-    trigger == null ? void 0 : trigger.toggleAttribute("disabled", off);
-    (_b = this.built) == null ? void 0 : _b.classList.toggle("is-disabled", off);
+    const { disabled, readonly, id, name, required, placeholder, autocomplete = "off", inputAttrs } = this.opt;
+    if (input) {
+      input.disabled = !!disabled;
+      input.readOnly = !!readonly;
+    }
+    trigger == null ? void 0 : trigger.toggleAttribute("disabled", !!(disabled || readonly));
+    (_b = this.built) == null ? void 0 : _b.classList.toggle("is-disabled", !!disabled);
+    (_c = this.built) == null ? void 0 : _c.classList.toggle("is-readonly", !!readonly);
+    const field = this.fieldEl();
+    if (!field) return;
+    const own = input ? { id, name, required, placeholder, autocomplete } : { id };
+    const attrs = Object.entries({ ...own, ...inputAttrs }).filter(
+      ([k, v]) => v != null && (v !== false || k.startsWith("aria-"))
+    );
+    const names = attrs.map(([k]) => k);
+    this.attrs.filter((k) => !names.includes(k)).forEach((k) => field.removeAttribute(k));
+    this.attrs = names;
+    attrs.forEach(([k, v]) => field.setAttribute(k, v === true && !k.startsWith("aria-") ? "" : String(v)));
+    if (this.baseClass) field.setAttribute("class", `${this.baseClass} ${(inputAttrs == null ? void 0 : inputAttrs.class) || ""}`.trim());
+  }
+  /** The element that stands for the field: the input, or the icon-only button. */
+  fieldEl() {
+    var _a, _b, _c, _d;
+    return (_d = (_c = (_a = this.els) == null ? void 0 : _a.input) != null ? _c : this.iconOnly ? (_b = this.els) == null ? void 0 : _b.trigger : null) != null ? _d : null;
+  }
+  /** Tell assistive technology whether the calendar is open, and which one it is. */
+  setExpanded(open, panelId = "") {
+    const el2 = this.fieldEl();
+    if (!el2) return;
+    el2.setAttribute("aria-haspopup", "dialog");
+    el2.setAttribute("aria-expanded", String(open));
+    if (open) el2.setAttribute("aria-controls", panelId);
+    else el2.removeAttribute("aria-controls");
   }
   /** Keys on a non-typeable field: drive the calendar, never edit the text. */
   onOutputKey(e) {
@@ -3026,7 +3287,7 @@ var DateInput = class {
   accept(parsed, current) {
     const type = this.setting("calendar");
     const precision = this.precision;
-    if (!isPickable(parsed.date, { precision, type, min: this.opt.min, max: this.opt.max })) return null;
+    if (!isPickable(parsed.date, { ...this.opt, precision, type })) return null;
     const date = snapToPrecision(parsed.date, precision, type);
     if (!this.setting("time")) return date;
     const time = parsed.time || splitDateTime(current).time || "00:00:00";
@@ -3034,13 +3295,14 @@ var DateInput = class {
   }
   /** Take over a value chosen in the field itself, and report it if it is new. */
   commit(v, rewriteText = true) {
-    var _a, _b, _c;
-    const changed = JSON.stringify(v || null) !== JSON.stringify(this.value || null);
+    var _a, _b, _c, _d, _e;
+    const changed = JSON.stringify(v) !== JSON.stringify(this.value);
     if (changed) this.value = v;
     if (rewriteText) this.refresh();
     if (!changed) return;
     (_a = this.picker) == null ? void 0 : _a.setValue(v);
     (_c = (_b = this.opt).onSelect) == null ? void 0 : _c.call(_b, this.result());
+    if (!v) (_e = (_d = this.opt).onClear) == null ? void 0 : _e.call(_d);
   }
   result() {
     const type = this.setting("calendar");
@@ -3051,7 +3313,6 @@ var DateInput = class {
     return { iso: typeof this.value === "string" ? this.value : "", type };
   }
   hasValue() {
-    if (this.isRange) return !!(this.value && typeof this.value === "object" && (this.value.start || this.value.end));
     return !!this.value;
   }
   uiLang() {
@@ -3060,7 +3321,6 @@ var DateInput = class {
   }
   /** The value as shown in the field. */
   text() {
-    if (!this.hasValue()) return "";
     return formatValue(this.value, {
       calendar: this.setting("displayCalendar"),
       precision: this.precision,
@@ -3070,24 +3330,32 @@ var DateInput = class {
     });
   }
   markInvalid(invalid) {
-    var _a;
+    var _a, _b;
     const input = (_a = this.els) == null ? void 0 : _a.input;
-    if (invalid) input == null ? void 0 : input.setAttribute("aria-invalid", "true");
+    const given = (_b = this.opt.inputAttrs) == null ? void 0 : _b["aria-invalid"];
+    if (invalid || given) input == null ? void 0 : input.setAttribute("aria-invalid", String(invalid || given));
     else input == null ? void 0 : input.removeAttribute("aria-invalid");
   }
+  /** Show the value in the field. */
   refresh() {
+    var _a;
     if (!this.els) return;
-    const { input, trigger, clear } = this.els;
-    const text = this.text();
-    const labels = resolveLabels(this.uiLang(), this.opt.labels);
-    if (input) input.value = text;
+    if (this.els.input) this.els.input.value = this.text();
     this.markInvalid(false);
-    if (clear) {
-      clear.classList.toggle("is-shown", this.hasValue() && !this.opt.disabled);
-      clear.setAttribute("aria-label", labels.clear);
-    }
+    (_a = this.els.clear) == null ? void 0 : _a.classList.toggle("is-shown", this.hasValue() && !this.opt.disabled && !this.opt.readonly);
+    this.refreshNames();
+  }
+  /** The accessible names, in the field's language. */
+  refreshNames() {
+    var _a;
+    if (!this.els) return;
+    const { trigger, clear } = this.els;
+    const labels = resolveLabels(this.uiLang(), this.opt.labels);
+    clear == null ? void 0 : clear.setAttribute("aria-label", labels.clear);
     if (this.iconOnly && trigger) {
-      trigger.setAttribute("aria-label", this.opt.placeholder || labels.openPicker);
+      const name = ((_a = this.opt.inputAttrs) == null ? void 0 : _a["aria-label"]) || this.opt.placeholder || labels.openPicker;
+      trigger.setAttribute("aria-label", String(name));
+      const text = this.text();
       if (text) trigger.setAttribute("title", text);
       else trigger.removeAttribute("title");
       trigger.classList.toggle("is-selected", this.hasValue());
@@ -3095,6 +3363,6 @@ var DateInput = class {
   }
 };
 
-export { CalendarView, DEFAULT_LABELS, DEFAULT_LABELS_EN, DateInput, DatePicker, MIN_DATE, MIN_ISO, buildYear, compareISO, formatValue, getDayEvents, getGlobalConfig, getHoliday, getMonthsForYear, getParasha, getRoshChodesh, gregMonthNames, gregToHebParts, hebDayGematria, hebFullString, hebMonthName, hebMonthYearLabel, hebToGreg, hebYearGematria, hebYearGematriaFull, isLeapYear, langPreset, parseISO, resetGlobalConfig, resolveLang, resolveLocale, sameHebMonthInYear, setGlobalConfig, splitDateTime, toISO };
+export { CalendarView, DEFAULT_LABELS, DEFAULT_LABELS_EN, DateInput, DatePicker, MIN_DATE, MIN_ISO, buildYear, compareISO, formatValue, getDayEvents, getGlobalConfig, getHoliday, getMonthsForYear, getParasha, getRoshChodesh, gregMonthNames, gregToHebParts, hebDayGematria, hebFullString, hebMonthName, hebMonthYearLabel, hebToGreg, hebYearGematria, hebYearGematriaFull, isLeapYear, langPreset, parseISO, resetGlobalConfig, resolveLang, resolveLocale, resultValue, sameHebMonthInYear, setGlobalConfig, splitDateTime, toISO };
 //# sourceMappingURL=index.js.map
 //# sourceMappingURL=index.js.map
