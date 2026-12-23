@@ -7,7 +7,7 @@ All notable changes to `simplix-systems/filament-hebrew-datepicker` will be docu
 Bundles core 1.14.0, with all of its fixes: joined parashot, 17 Tammuz, the last day of
 Chanukah, typing, keyboard, narrow screens
 ([changelog](https://github.com/simplix-systems/hebrew-date-picker/blob/main/CHANGELOG.md)).
-Checked on Filament 4.17 and 5.7.
+Checked on Filament 4.17, 5.7 and 5.12.
 
 ### Please check when upgrading
 - An empty field is now **`null`** instead of `''` (or a range with two empty ends), so it

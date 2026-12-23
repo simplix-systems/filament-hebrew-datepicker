@@ -145,11 +145,6 @@ function watchPageLang(onChange) {
 }
 
 // src/core/hebrew.ts
-var fmtNum = new Intl.DateTimeFormat("en-u-ca-hebrew", {
-  day: "numeric",
-  month: "numeric",
-  year: "numeric"
-});
 var monthFmtCache = {};
 function hebMonthFmt(locale) {
   var _a;
@@ -157,6 +152,7 @@ function hebMonthFmt(locale) {
     month: "long"
   });
 }
+var monthNameCache = {};
 var G_HUNDREDS = ["", "\u05E7", "\u05E8", "\u05E9", "\u05EA", "\u05EA\u05E7", "\u05EA\u05E8", "\u05EA\u05E9", "\u05EA\u05EA", "\u05EA\u05EA\u05E7"];
 var G_TENS = ["", "\u05D9", "\u05DB", "\u05DC", "\u05DE", "\u05E0", "\u05E1", "\u05E2", "\u05E4", "\u05E6"];
 var G_ONES = ["", "\u05D0", "\u05D1", "\u05D2", "\u05D3", "\u05D4", "\u05D5", "\u05D6", "\u05D7", "\u05D8"];
@@ -206,20 +202,45 @@ function hebDayGematria(d) {
   const o = d % 10;
   return G_TENS[t] + "\u05F4" + G_ONES[o];
 }
-function toInt(v) {
-  const m = String(v).match(/-?\d+/);
-  return m ? parseInt(m[0], 10) : NaN;
+var DAY_MS = 864e5;
+var EPOCH_DAY = -2092590;
+function dayNumber(date) {
+  return (/* @__PURE__ */ new Date(0)).setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
+}
+function dateOfDay(day) {
+  const utc = new Date(day * DAY_MS);
+  const d = new Date(2e3, 0, 1, 12);
+  d.setFullYear(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+  return d;
+}
+function moladDay(hebYear) {
+  const months = Math.floor((235 * hebYear - 234) / 19);
+  const day = 29 * months + Math.floor((12084 + 13753 * months) / 25920);
+  const weekday = ((day + 1) % 7 + 7) % 7;
+  return weekday === 0 || weekday === 3 || weekday === 5 ? day + 1 : day;
+}
+function newYearDay(hebYear) {
+  const day = moladDay(hebYear);
+  if (moladDay(hebYear + 1) - day === 356) return EPOCH_DAY + day + 2;
+  if (day - moladDay(hebYear - 1) === 382) return EPOCH_DAY + day + 1;
+  return EPOCH_DAY + day;
 }
 function gregToHebParts(date) {
-  const parts = fmtNum.formatToParts(date);
-  return {
-    year: toInt(parts.find((p) => p.type === "year").value),
-    month: parts.find((p) => p.type === "month").value,
-    day: toInt(parts.find((p) => p.type === "day").value)
-  };
+  const day = dayNumber(date);
+  let year = Math.floor((day - EPOCH_DAY) / 365.2468) + 1;
+  while (newYearDay(year) > day) year--;
+  while (newYearDay(year + 1) <= day) year++;
+  let left = day - newYearDay(year);
+  const { months } = yearStructure(year);
+  let i = 0;
+  while (left >= months[i].days) left -= months[i++].days;
+  return { year, month: months[i].num, day: left + 1 };
 }
 function hebMonthName(date, locale = getGlobalConfig().locale) {
-  return hebMonthFmt(locale).format(date).replace(/וון/g, "\u05D5\u05DF");
+  var _a, _b;
+  const { month } = gregToHebParts(date);
+  const year = month === "Adar" ? 5785 : 5784;
+  return (_b = monthNameCache[_a = `${month}|${locale}`]) != null ? _b : monthNameCache[_a] = hebMonthFmt(locale).format(hebToGreg(year, month, 15)).replace(/וון/g, "\u05D5\u05DF");
 }
 function hebFullString(date, locale) {
   const p = gregToHebParts(date);
@@ -236,40 +257,29 @@ function buildYear(hebYear, locale = getGlobalConfig().locale) {
 }
 function yearStructure(hebYear) {
   if (yearCache[hebYear]) return yearCache[hebYear];
-  const baseGreg = hebYear - 3761;
-  const from = new Date(baseGreg, 7, 1, 12);
-  from.setFullYear(baseGreg);
-  const to = new Date(baseGreg + 1, 10, 30, 12);
-  to.setFullYear(baseGreg + 1);
-  const months = [];
-  let cur = null;
-  for (const d = new Date(from); d.getTime() <= to.getTime(); d.setDate(d.getDate() + 1)) {
-    const p = gregToHebParts(d);
-    if (p.year !== hebYear) {
-      if (cur) {
-        months.push(cur);
-        cur = null;
-      }
-      if (months.length > 0) break;
-      continue;
-    }
-    if (!cur || cur.num !== p.month) {
-      if (cur) months.push(cur);
-      cur = {
-        num: p.month,
-        name: "",
-        // localized on the way out — see getMonthsForYear()
-        firstGreg: new Date(d),
-        days: 1
-      };
-    } else {
-      cur.days++;
-    }
-  }
-  if (cur && !months.includes(cur)) months.push(cur);
-  const info = { months, leap: months.length === 13 };
-  yearCache[hebYear] = info;
-  return info;
+  let day = newYearDay(hebYear);
+  const length = newYearDay(hebYear + 1) - day;
+  const leap = length > 355;
+  const lengths = [
+    ["Tishri", 30],
+    ["Heshvan", length % 10 === 5 ? 30 : 29],
+    ["Kislev", length % 10 === 3 ? 29 : 30],
+    ["Tevet", 29],
+    ["Shevat", 30],
+    ...leap ? [["Adar I", 30], ["Adar II", 29]] : [["Adar", 29]],
+    ["Nisan", 30],
+    ["Iyar", 29],
+    ["Sivan", 30],
+    ["Tamuz", 29],
+    ["Av", 30],
+    ["Elul", 29]
+  ];
+  const months = lengths.map(([num, days]) => {
+    const month = { num, name: "", firstGreg: dateOfDay(day), days };
+    day += days;
+    return month;
+  });
+  return yearCache[hebYear] = { months, leap };
 }
 function hebToGreg(hebYear, monthNum, day) {
   const m = yearStructure(hebYear).months.find((mm) => mm.num === monthNum);
@@ -296,10 +306,6 @@ function hebMonthYearLabel(date, locale) {
 }
 
 // src/core/jewish-events.ts
-function gregToHebParts2(date) {
-  const p = gregToHebParts(date);
-  return p.month === "Tamuz" ? { ...p, month: "Tammuz" } : p;
-}
 var NAMES_LOCALE = "he-IL";
 var HOLIDAYS = {
   Tishri: {
@@ -353,7 +359,7 @@ var HOLIDAYS = {
   Sivan: {
     6: { name: "\u05E9\u05D1\u05D5\u05E2\u05D5\u05EA", type: "yomtov" }
   },
-  Tammuz: {
+  Tamuz: {
     17: { name: "\u05D9\u05F4\u05D6 \u05D1\u05EA\u05DE\u05D5\u05D6", type: "fast" }
   },
   Av: {
@@ -384,7 +390,7 @@ function getChanukah(p) {
   return nth ? { name: `\u05D7\u05E0\u05D5\u05DB\u05D4 ${nth}`, type: "chanukah" } : null;
 }
 function getHoliday(date, opts = {}) {
-  const p = gregToHebParts2(date);
+  const p = gregToHebParts(date);
   const monthHolidays = HOLIDAYS[p.month];
   let holiday = monthHolidays && monthHolidays[p.day] || getChanukah(p);
   if (opts.diaspora) {
@@ -392,7 +398,7 @@ function getHoliday(date, opts = {}) {
     if (d && d[p.day]) holiday = d[p.day];
   }
   if (date.getDay() === 6) {
-    if (p.month === "Tishri" && p.day === 3 || p.month === "Tammuz" && p.day === 17 || p.month === "Av" && p.day === 9 || (p.month === "Adar" || p.month === "Adar II") && p.day === 13) {
+    if (p.month === "Tishri" && p.day === 3 || p.month === "Tamuz" && p.day === 17 || p.month === "Av" && p.day === 9 || (p.month === "Adar" || p.month === "Adar II") && p.day === 13) {
       holiday = null;
     }
   } else {
@@ -402,7 +408,7 @@ function getHoliday(date, opts = {}) {
         prev.setDate(prev.getDate() - 1);
         if (prev.getDay() === 6) return { name: "\u05E6\u05D5\u05DD \u05D2\u05D3\u05DC\u05D9\u05D4 (\u05E0\u05D3\u05D7\u05D4)", type: "fast" };
       }
-      if (p.month === "Tammuz" && p.day === 18) {
+      if (p.month === "Tamuz" && p.day === 18) {
         const prev = new Date(date);
         prev.setDate(prev.getDate() - 1);
         if (prev.getDay() === 6) return { name: "\u05D9\u05F4\u05D6 \u05D1\u05EA\u05DE\u05D5\u05D6 (\u05E0\u05D3\u05D7\u05D4)", type: "fast" };
@@ -424,7 +430,7 @@ function getHoliday(date, opts = {}) {
   return holiday;
 }
 function getRoshChodesh(date) {
-  const p = gregToHebParts2(date);
+  const p = gregToHebParts(date);
   if (p.day === 1) {
     if (p.month === "Tishri") return null;
     return { name: "\u05E8\u05D0\u05E9 \u05D7\u05D5\u05D3\u05E9 " + hebMonthName(date, NAMES_LOCALE), type: "roshchodesh" };
@@ -432,7 +438,7 @@ function getRoshChodesh(date) {
   if (p.day === 30) {
     const next = new Date(date);
     next.setDate(next.getDate() + 1);
-    const np = gregToHebParts2(next);
+    const np = gregToHebParts(next);
     if (np.day === 1 && np.month !== "Tishri") {
       return { name: "\u05E8\u05D0\u05E9 \u05D7\u05D5\u05D3\u05E9 " + hebMonthName(next, NAMES_LOCALE), type: "roshchodesh" };
     }
@@ -503,7 +509,7 @@ function toISOlocal(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 function festivalShabbatLabel(date, diaspora) {
-  const p = gregToHebParts2(date);
+  const p = gregToHebParts(date);
   if (p.month === "Tishri") {
     if (p.day === 1 || p.day === 2) return "\u05E9\u05D1\u05EA \u05E8\u05D0\u05E9 \u05D4\u05E9\u05E0\u05D4";
     if (p.day === 10) return "\u05E9\u05D1\u05EA \u05D9\u05D5\u05DD \u05D4\u05DB\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD";
@@ -577,7 +583,7 @@ function springPairs(hebYear, diaspora) {
 function getParasha(date, opts = {}) {
   if (date.getDay() !== 6) return null;
   const diaspora = !!opts.diaspora;
-  const p = gregToHebParts2(date);
+  const p = gregToHebParts(date);
   const stDay = diaspora ? 23 : 22;
   let cycleYear = p.year;
   if (p.month === "Tishri" && p.day <= stDay) cycleYear = p.year - 1;
